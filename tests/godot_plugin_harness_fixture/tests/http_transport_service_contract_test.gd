@@ -1091,6 +1091,7 @@ func _run_frame_budget_contract(tree: SceneTree) -> Dictionary:
 	transport.call("_process_http_request_async", client)
 	if _synchronous_route_frames.size() != 16:
 		return _failure("A synchronous HTTP pipeline must stop after the per-frame request budget.")
+	transport.configure(state, decoder, context)
 	transport.call("_process_http_request_async", client)
 	if _synchronous_route_frames.size() != 16:
 		return _failure("Repeated drains in the same frame must share the request budget.")
@@ -1131,6 +1132,7 @@ func _run_frame_budget_contract(tree: SceneTree) -> Dictionary:
 	if decoder.decode_calls != 1:
 		return _failure("The received partial HTTP body must decode once.")
 	for _index in range(6):
+		transport.configure(state, decoder, context)
 		transport.process_frame(tcp_server, true, 0.016)
 		await tree.process_frame
 	if decoder.decode_calls != 1:
@@ -1144,6 +1146,30 @@ func _run_frame_budget_contract(tree: SceneTree) -> Dictionary:
 		await tree.process_frame
 	if _synchronous_route_frames.size() != routed_before + 1 or decoder.decode_calls != 2:
 		return _failure("New bytes must resume decoding and route the completed request exactly once.")
+	var second := StreamPeerTCP.new()
+	second.connect_to_host("127.0.0.1", port)
+	for _index in range(40):
+		second.poll()
+		transport.process_frame(tcp_server, true, 0.016)
+		if state.get_connection_count() == 2:
+			break
+		await tree.process_frame
+	if state.get_connection_count() != 2:
+		return _failure("Both clients must connect for the frame fairness check.")
+	var peers: Array = state.get_clients_snapshot()
+	for peer in peers:
+		state.set_pending_data(peer, frame.repeat(48))
+	for _index in range(2):
+		await tree.process_frame
+		transport.configure(state, decoder, context)
+		var before := _synchronous_route_frames.size()
+		transport.process_frame(tcp_server, true, 0.016)
+		if _synchronous_route_frames.size() - before != 16:
+			return _failure("Two busy clients must share a single 16-request frame budget.")
+	for peer in peers:
+		if state.get_pending_byte_size(peer) >= frame.length() * 48:
+			return _failure("Both saturated clients must make progress within two frames.")
+	second.disconnect_from_host()
 	client.disconnect_from_host()
 	state.disconnect_all_clients()
 	tcp_server.stop()

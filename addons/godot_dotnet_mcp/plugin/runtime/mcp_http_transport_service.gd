@@ -20,13 +20,15 @@ var _last_sse_inbound_log_at_unix := 0
 var _incomplete_request_sizes: Dictionary = {}
 var _request_budget_frame := -1
 var _requests_this_frame := 0
+var _first_client_index := 0
 
 const MAX_REQUESTS_PER_DRAIN := 16
 const MAX_ACCEPTS_PER_FRAME := 8
 const MAX_CLIENTS := 32
 const MAX_READ_BYTES_PER_CLIENT_FRAME := 64 * 1024
-const MAX_REQUEST_HEADER_BYTES := 64 * 1024
-const DEFAULT_MAX_PENDING_REQUEST_BYTES := (1024 * 1024) + MAX_REQUEST_HEADER_BYTES
+const Decoder = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_request_decoder.gd")
+# Allow a full body plus headers, chunk framing, trailers and a pipelined read.
+const DEFAULT_MAX_PENDING_REQUEST_BYTES := Decoder.MAX_CONTENT_LENGTH + 2 * Decoder.MAX_HEADER_BYTES + Decoder.MAX_CHUNK_FRAMING_BYTES + MAX_READ_BYTES_PER_CLIENT_FRAME
 const DEFAULT_SSE_HEARTBEAT_INTERVAL_SECONDS := 15
 const DEFAULT_HTTP_IDLE_CONNECTION_TIMEOUT_SECONDS := 30
 const ENV_SSE_HEARTBEAT_INTERVAL_SECONDS := "GODOT_DOTNET_MCP_SSE_HEARTBEAT_INTERVAL_SECONDS"
@@ -35,15 +37,15 @@ const SSE_INBOUND_LOG_THROTTLE_SECONDS := 5
 
 
 func configure(connection_state, request_decoder, context = null) -> void:
+	if _connection_state != connection_state or _request_decoder != request_decoder:
+		_incomplete_request_sizes.clear()
+		_first_client_index = 0
+		_last_sse_inbound_log_at_unix = 0
 	_connection_state = connection_state
 	_request_decoder = request_decoder
 	_max_pending_request_bytes = DEFAULT_MAX_PENDING_REQUEST_BYTES
 	_sse_heartbeat_interval_seconds = _read_positive_int_environment(ENV_SSE_HEARTBEAT_INTERVAL_SECONDS, DEFAULT_SSE_HEARTBEAT_INTERVAL_SECONDS)
 	_http_idle_connection_timeout_seconds = _read_positive_int_environment(ENV_HTTP_IDLE_CONNECTION_TIMEOUT_SECONDS, DEFAULT_HTTP_IDLE_CONNECTION_TIMEOUT_SECONDS)
-	_last_sse_inbound_log_at_unix = 0
-	_incomplete_request_sizes.clear()
-	_request_budget_frame = -1
-	_requests_this_frame = 0
 	if context == null:
 		_reset_callbacks()
 		return
@@ -78,7 +80,14 @@ func process_frame(tcp_server: TCPServer, running: bool, delta: float) -> void:
 	_accept_new_connections(tcp_server)
 
 	var clients_to_remove: Array[StreamPeerTCP] = []
-	for client in _connection_state.get_clients_snapshot():
+	var clients: Array = _connection_state.get_clients_snapshot()
+	var start := _first_client_index
+	if not clients.is_empty():
+		_first_client_index = (start + 1) % clients.size()
+	for offset in range(clients.size()):
+		var client: StreamPeerTCP = clients[(start + offset) % clients.size()]
+		if _connection_state == null or not _connection_state.has_client(client):
+			continue
 		var should_remove := _process_client(client)
 		if should_remove:
 			clients_to_remove.append(client)
@@ -137,7 +146,7 @@ func _process_client(client: StreamPeerTCP) -> bool:
 					_connection_state.record_rejected_request()
 				client.disconnect_from_host()
 				return true
-			_log("Received %d bytes, total pending: %d bytes" % [available, pending_byte_size], "debug")
+			_log("Received %d bytes, total pending: %d bytes" % [incoming_bytes.size(), pending_byte_size], "debug")
 		if not received_bytes_this_frame and _should_disconnect_idle_http_client(client):
 			_log("Closing idle HTTP client after %d seconds without activity" % _http_idle_connection_timeout_seconds, "debug")
 			client.disconnect_from_host()

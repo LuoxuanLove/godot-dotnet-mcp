@@ -4,6 +4,7 @@ class_name MCPHttpRequestDecoder
 
 const MAX_CONTENT_LENGTH := 1024 * 1024
 const MAX_HEADER_BYTES := 64 * 1024
+const MAX_CHUNK_FRAMING_BYTES := 128 * 1024
 
 
 func decode_pending_request(data: String) -> Dictionary:
@@ -16,7 +17,7 @@ func decode_pending_request_bytes(data: PackedByteArray) -> Dictionary:
 
 	var header_end = _find_double_crlf_bytes(data, 0, MAX_HEADER_BYTES)
 	if header_end == -1 and data.size() >= MAX_HEADER_BYTES:
-		return _framing_error_result("headers_too_large", "HTTP headers exceed maximum supported size of %d bytes." % MAX_HEADER_BYTES)
+		return _framing_error_result("headers_too_large", tr("HTTP headers exceed maximum supported size of %d bytes.") % MAX_HEADER_BYTES)
 	if header_end == -1:
 		return _pending_result("headers")
 
@@ -187,11 +188,14 @@ func _parse_http_headers(header_section: String) -> Dictionary:
 
 func _decode_chunked_body_bytes(data: PackedByteArray) -> Dictionary:
 	var result := PackedByteArray()
-	var pos = 0
+	var pos := 0
 
 	while pos < data.size():
-		var line_end = _find_crlf_bytes(data, pos)
+		var framing_left := MAX_CHUNK_FRAMING_BYTES - (pos - result.size())
+		var line_end = _find_crlf_bytes(data, pos, pos + framing_left)
 		if line_end == -1:
+			if data.size() - pos >= framing_left:
+				return _framing_error_result("chunk_framing_too_large", tr("HTTP chunk framing exceeds maximum supported size of %d bytes.") % MAX_CHUNK_FRAMING_BYTES)
 			return {"complete": false}
 
 		var size_str = data.slice(pos, line_end).get_string_from_utf8().strip_edges()
@@ -207,14 +211,20 @@ func _decode_chunked_body_bytes(data: PackedByteArray) -> Dictionary:
 				"message": "Chunk size must be a non-empty hexadecimal integer."
 			}
 
-		var chunk_size = size_str.hex_to_int()
+		# Bound significant digits before converting to a signed integer.
+		size_str = size_str.lstrip("0")
+		var chunk_size := 0
+		if size_str.length() > 6:
+			return _framing_error_result("body_too_large", tr("Chunked body exceeds maximum supported size of %d bytes.") % MAX_CONTENT_LENGTH)
+		if not size_str.is_empty():
+			chunk_size = size_str.hex_to_int()
 		var chunk_start = line_end + 2
 		if chunk_size < 0 or chunk_size > MAX_CONTENT_LENGTH - result.size():
 			return {
 				"complete": true,
 				"framing_error": true,
 				"error": "body_too_large",
-				"message": "Chunked body exceeds maximum supported size of %d bytes." % MAX_CONTENT_LENGTH
+				"message": tr("Chunked body exceeds maximum supported size of %d bytes.") % MAX_CONTENT_LENGTH
 			}
 
 		if chunk_size == 0:
@@ -224,8 +234,10 @@ func _decode_chunked_body_bytes(data: PackedByteArray) -> Dictionary:
 					"body": result,
 					"remaining": data.slice(chunk_start + 2, data.size())
 				}
-			var trailer_end = _find_double_crlf_bytes(data, chunk_start)
+			var trailer_end = _find_double_crlf_bytes(data, chunk_start, chunk_start + MAX_HEADER_BYTES)
 			if trailer_end == -1:
+				if data.size() - chunk_start >= MAX_HEADER_BYTES:
+					return _framing_error_result("trailers_too_large", tr("HTTP trailers exceed maximum supported size of %d bytes.") % MAX_HEADER_BYTES)
 				return {"complete": false}
 			return {
 				"complete": true,
@@ -263,8 +275,8 @@ func _is_valid_chunk_size(value: String) -> bool:
 	return true
 
 
-func _find_crlf_bytes(data: PackedByteArray, start: int) -> int:
-	for index in range(start, data.size() - 1):
+func _find_crlf_bytes(data: PackedByteArray, start: int, end: int) -> int:
+	for index in range(start, mini(data.size(), end) - 1):
 		if data[index] == 13 and data[index + 1] == 10:
 			return index
 	return -1
