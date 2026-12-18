@@ -236,6 +236,14 @@ func run_case(tree: SceneTree) -> Dictionary:
 	if DapExecutorScript == null:
 		return _failure("DAP executor script should load.")
 	var dap_executor = DapExecutorScript.new()
+	var burst := "Content-Length: 2\r\n\r\n{}".repeat(35).to_utf8_buffer()
+	var drained: Array = []
+	var first: Dictionary = dap_executor._drain_frames(burst, drained, "burst")
+	if not first.get("more", false) or drained.size() != 32:
+		return _failure("DAP event bursts must yield after 32 frames.")
+	var tail: Dictionary = dap_executor._drain_frames(first.buffer, drained, "burst")
+	if not tail.buffer.is_empty() or drained.size() != 35:
+		return _failure("Deferred DAP frames must resume without losing the tail.")
 	var dap_tools: Array[Dictionary] = dap_executor.get_tools()
 	var dap_tool := _find_tool(dap_tools, "debugger")
 	if dap_tool.is_empty():
@@ -396,16 +404,20 @@ func run_case(tree: SceneTree) -> Dictionary:
 		return _failure("DAP endpoint mismatch disconnect should report dap_invalid_session_state.")
 	if not _commands(mismatch_server.drain_messages()).is_empty():
 		return _failure("DAP endpoint mismatch should not send disconnect to the new endpoint.")
+	var launch_text := "调试".repeat(25000)
+	var launch_frame := Engine.get_process_frames()
 	var launch_result: Dictionary = await dap_executor.execute_async("debugger", {
 		"action": "launch",
 		"session_id": lifecycle_session,
 		"host": "127.0.0.1",
 		"port": lifecycle_port,
 		"timeout_ms": REQUEST_TIMEOUT_MS,
-		"adapter_args": {"scene": "res://GameMain.tscn"}
+		"adapter_args": {"scene": "res://GameMain.tscn", "text": launch_text}
 	})
 	if not bool(launch_result.get("success", false)):
 		return _failure("DAP launch should complete after initialize: %s" % str(launch_result.get("error", "")))
+	if Engine.get_process_frames() - launch_frame < 2:
+		return _failure("A multi-slice DAP request must yield to the editor between writes.")
 	var lifecycle_breakpoint_result: Dictionary = await dap_executor.execute_async("debugger", {
 		"action": "set_breakpoint",
 		"session_id": lifecycle_session,
@@ -444,7 +456,10 @@ func run_case(tree: SceneTree) -> Dictionary:
 	})
 	if (threads_result.get("data", {}).get("response", {}).get("body", {}).get("threads", []) as Array).is_empty():
 		return _failure("DAP threads should return thread data from the persistent session.")
-	var lifecycle_commands := _commands(lifecycle_server.drain_messages())
+	var lifecycle_messages: Array = lifecycle_server.drain_messages()
+	var lifecycle_commands := _commands(lifecycle_messages)
+	if lifecycle_messages.size() < 2 or lifecycle_messages[1].arguments.get("text", "") != launch_text:
+		return _failure("The full UTF-8 launch argument should survive partial DAP writes.")
 	var expected_prefix := ["initialize", "launch", "setBreakpoints", "configurationDone", "threads"]
 	if lifecycle_commands.slice(0, expected_prefix.size()) != expected_prefix:
 		return _failure("DAP lifecycle should preserve command order. Expected %s, got %s" % [str(expected_prefix), str(lifecycle_commands)])

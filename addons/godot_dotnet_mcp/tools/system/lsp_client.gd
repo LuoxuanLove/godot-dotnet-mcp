@@ -9,6 +9,9 @@ const HOST := "127.0.0.1"
 const PORT := 6005
 const CONNECT_TIMEOUT_MS := 2000
 const DEFAULT_RESPONSE_TIMEOUT_MS := 15000
+const IO_SLICE_BYTES := 64 * 1024
+const MAX_HEADER_BYTES := 64 * 1024
+const MAX_MESSAGE_BYTES := 16 * 1024 * 1024
 
 const STATE_IDLE := "idle"
 const STATE_CONNECTING := "connecting"
@@ -18,6 +21,9 @@ const STATE_READY := "ready"
 const STATE_FAILED := "failed"
 
 var _read_buffer := PackedByteArray()
+var _drain_pending := false
+var _write_buffer := PackedByteArray()
+var _write_offset := 0
 var _endpoint_host := HOST
 var _endpoint_port := PORT
 var _request_id := 0
@@ -55,6 +61,7 @@ func get_diagnostics(res_path: String, timeout_ms: int = DEFAULT_RESPONSE_TIMEOU
 
 
 func start_diagnostics(res_path: String, source_code: String, timeout_ms: int = DEFAULT_RESPONSE_TIMEOUT_MS) -> Dictionary:
+	_reset_session()
 	if not res_path.ends_with(".gd"):
 		_active_path = res_path
 		_state = STATE_FAILED
@@ -65,8 +72,6 @@ func start_diagnostics(res_path: String, source_code: String, timeout_ms: int = 
 		_state = STATE_FAILED
 		_status = _build_failure_status("File not found: %s" % res_path)
 		return _status.duplicate(true)
-
-	_reset_session()
 
 	_active_path = res_path
 	_active_source_code = source_code
@@ -114,6 +119,21 @@ func tick(_delta: float) -> void:
 		return
 
 	_tcp.poll()
+	if not _write_buffer.is_empty():
+		_flush_write()
+		return
+	if _state != STATE_CONNECTING and not _drain_pending:
+		if _tcp.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+			_finish_failure("LSP connection closed")
+			return
+		var available := _tcp.get_available_bytes()
+		if available > 0 and _read_buffer.size() < MAX_MESSAGE_BYTES + MAX_HEADER_BYTES:
+			var chunk := _tcp.get_partial_data(mini(available, IO_SLICE_BYTES))
+			if chunk[0] != OK:
+				_finish_failure("LSP socket read failed")
+				return
+			_read_buffer.append_array(chunk[1])
+	_drain_pending = false
 	match _state:
 		STATE_CONNECTING:
 			_tick_connecting()
@@ -175,7 +195,7 @@ func _tick_connecting() -> void:
 		_finish_failure("LSP connection failed (status: %d)" % tcp_status)
 		return
 
-	_send_request(_tcp, "initialize", {
+	_queue_request("initialize", {
 		"processId": OS.get_process_id(),
 		"rootUri": _active_root_uri,
 		"capabilities": {
@@ -187,7 +207,7 @@ func _tick_connecting() -> void:
 	_status["state"] = STATE_WAITING_INITIALIZE
 	_status["phase"] = STATE_WAITING_INITIALIZE
 	_status["note"] = "Waiting for initialize response"
-	_tick_waiting_initialize()
+	_flush_write()
 
 
 func _tick_waiting_initialize() -> void:
@@ -197,21 +217,22 @@ func _tick_waiting_initialize() -> void:
 
 	var processed := 0
 	while processed < 8:
-		var msg := _try_read_message(_tcp)
+		var msg := _try_parse_frame()
 		if msg.is_empty():
 			break
 		processed += 1
 		if int(msg.get("id", -999)) == _init_request_id:
-			_send_notification(_tcp, "initialized", {})
+			_queue_notification("initialized", {})
 			_send_document_open()
 			_state = STATE_WAITING_DIAGNOSTICS
 			_status["state"] = STATE_WAITING_DIAGNOSTICS
 			_status["phase"] = STATE_WAITING_DIAGNOSTICS
 			_status["note"] = "Waiting for publishDiagnostics after didOpen"
-			_tick_waiting_diagnostics()
+			_flush_write()
 			return
 
-	if Time.get_ticks_msec() > _deadline_msec:
+	_drain_pending = processed == 8 and not _read_buffer.is_empty()
+	if has_active_request() and Time.get_ticks_msec() > _deadline_msec:
 		_finish_failure("No response from LSP initialize - is Godot's LSP enabled?")
 
 
@@ -222,7 +243,7 @@ func _tick_waiting_diagnostics() -> void:
 
 	var processed := 0
 	while processed < 8:
-		var msg := _try_read_message(_tcp)
+		var msg := _try_parse_frame()
 		if msg.is_empty():
 			break
 		processed += 1
@@ -234,17 +255,9 @@ func _tick_waiting_diagnostics() -> void:
 			_finish_success(diag_result)
 			return
 
-	if Time.get_ticks_msec() > _deadline_msec:
+	_drain_pending = processed == 8 and not _read_buffer.is_empty()
+	if has_active_request() and Time.get_ticks_msec() > _deadline_msec:
 		_finish_timeout()
-
-
-func _try_read_message(tcp: StreamPeerTCP) -> Dictionary:
-	var available := tcp.get_available_bytes()
-	if available > 0:
-		var chunk := tcp.get_data(available)
-		if int(chunk[0]) == OK and chunk[1] is PackedByteArray:
-			_read_buffer.append_array(chunk[1] as PackedByteArray)
-	return _try_parse_frame()
 
 
 func _try_parse_frame() -> Dictionary:
@@ -253,24 +266,33 @@ func _try_parse_frame() -> Dictionary:
 
 	# Find \r\n\r\n header terminator.
 	var header_end := -1
-	for i in range(_read_buffer.size() - 3):
+	for i in range(mini(_read_buffer.size(), MAX_HEADER_BYTES) - 3):
 		if _read_buffer[i] == 13 and _read_buffer[i + 1] == 10 \
 				and _read_buffer[i + 2] == 13 and _read_buffer[i + 3] == 10:
 			header_end = i + 4
 			break
 	if header_end == -1:
+		if _read_buffer.size() >= MAX_HEADER_BYTES:
+			_finish_failure("LSP header exceeds the supported size")
 		return {}
 
 	var header_str := _read_buffer.slice(0, header_end).get_string_from_utf8()
 	var content_length := -1
 	for line in header_str.split("\r\n"):
 		if line.to_lower().begins_with("content-length:"):
-			content_length = int(line.substr(line.find(":") + 1).strip_edges())
+			var length_text := line.substr(line.find(":") + 1).strip_edges().lstrip("0")
+			if length_text.length() > 8 or not length_text.is_valid_int() or length_text.begins_with("-") or length_text.begins_with("+"):
+				_finish_failure("Invalid LSP Content-Length")
+				return {}
+			content_length = int(length_text)
 			break
 	if content_length < 0:
-		_read_buffer = _read_buffer.slice(header_end)
+		_finish_failure("Missing LSP Content-Length")
 		return {}
 
+	if content_length > MAX_MESSAGE_BYTES:
+		_finish_failure("LSP message exceeds the supported size")
+		return {}
 	if _read_buffer.size() < header_end + content_length:
 		return {}
 
@@ -404,6 +426,10 @@ func _finish_failure(message: String) -> Dictionary:
 
 
 func _disconnect_tcp() -> void:
+	_drain_pending = false
+	_write_buffer = PackedByteArray()
+	_write_offset = 0
+	_read_buffer = PackedByteArray()
 	if _tcp != null:
 		_tcp.disconnect_from_host()
 	_tcp = null
@@ -411,7 +437,6 @@ func _disconnect_tcp() -> void:
 
 func _reset_session() -> void:
 	_disconnect_tcp()
-	_read_buffer = PackedByteArray()
 	_request_id = 0
 	_init_request_id = 0
 	_active_path = ""
@@ -435,8 +460,8 @@ func _reset_session() -> void:
 	}
 
 
-func _send_request(tcp: StreamPeerTCP, method: String, params: Dictionary, id: int) -> void:
-	_send_raw(tcp, JSON.stringify({
+func _queue_request(method: String, params: Dictionary, id: int) -> void:
+	_queue_message(JSON.stringify({
 		"jsonrpc": "2.0",
 		"id": id,
 		"method": method,
@@ -444,21 +469,34 @@ func _send_request(tcp: StreamPeerTCP, method: String, params: Dictionary, id: i
 	}))
 
 
-func _send_notification(tcp: StreamPeerTCP, method: String, params: Dictionary) -> void:
-	_send_raw(tcp, JSON.stringify({
+func _queue_notification(method: String, params: Dictionary) -> void:
+	_queue_message(JSON.stringify({
 		"jsonrpc": "2.0",
 		"method": method,
 		"params": params
 	}))
 
 
-func _send_raw(tcp: StreamPeerTCP, body: String) -> void:
+func _queue_message(body: String) -> void:
 	var body_bytes := body.to_utf8_buffer()
 	var header := ("Content-Length: %d\r\n\r\n" % body_bytes.size()).to_utf8_buffer()
-	var full_msg := PackedByteArray()
-	full_msg.append_array(header)
-	full_msg.append_array(body_bytes)
-	tcp.put_data(full_msg)
+	_write_buffer.append_array(header)
+	_write_buffer.append_array(body_bytes)
+
+
+func _flush_write() -> void:
+	if Time.get_ticks_msec() >= _deadline_msec:
+		_finish_failure("LSP write timed out")
+		return
+	var end := mini(_write_offset + IO_SLICE_BYTES, _write_buffer.size())
+	var write := _tcp.put_partial_data(_write_buffer.slice(_write_offset, end))
+	if write[0] != OK:
+		_finish_failure("LSP socket write failed")
+		return
+	_write_offset += int(write[1])
+	if _write_offset == _write_buffer.size():
+		_write_buffer = PackedByteArray()
+		_write_offset = 0
 
 
 func _path_to_uri(path: String) -> String:
@@ -472,7 +510,7 @@ func _path_to_uri(path: String) -> String:
 
 
 func _send_document_open() -> void:
-	_send_notification(_tcp, "textDocument/didOpen", {
+	_queue_notification("textDocument/didOpen", {
 		"textDocument": {
 			"uri": _active_uri,
 			"languageId": "gdscript",

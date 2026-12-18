@@ -131,6 +131,12 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var gd_path := TEMP_ROOT.path_join("sample_contract.gd")
 	var source_code := "extends Node\nfunc _ready() -> void:\n\tpass\n"
 	_write_text(gd_path, source_code)
+	var malformed = LspClientScript.new()
+	for header in ["X".repeat(65536), "Content-Length: 16777217\r\n\r\n", "Content-Length: 999999999999999999999\r\n\r\n"]:
+		malformed._read_buffer = header.to_utf8_buffer()
+		malformed._try_parse_frame()
+		if malformed.get_status().state != "failed" or not malformed._read_buffer.is_empty():
+			return _failure("An excessive LSP header or message must fail and release buffered input.")
 
 	var success_port := _pick_free_port(26105)
 	if success_port < 0:
@@ -140,8 +146,9 @@ func run_case(tree: SceneTree) -> Dictionary:
 		return _failure("Failed to start the fake success LSP server.")
 	var success_client = LspClientScript.new()
 	success_client.set_endpoint_for_testing("127.0.0.1", success_port)
-	success_client.start_diagnostics(gd_path, source_code, 1000)
-	var success_status: Dictionary = await _drive_success_case(tree, success_server, success_client)
+	var large_document := source_code + "# " + "诊断".repeat(25000)
+	success_client.start_diagnostics(gd_path, large_document, 1000)
+	var success_status: Dictionary = await _drive_success_case(tree, success_server, success_client, large_document)
 	success_server.stop()
 	if not bool(success_status.get("available", false)):
 		return _failure("LSP client did not finish the initialize + publishDiagnostics flow successfully.")
@@ -240,7 +247,7 @@ func cleanup_case(_tree: SceneTree) -> void:
 	_remove_tree(TEMP_ROOT)
 
 
-func _drive_success_case(tree: SceneTree, server: FakeLspServer, client) -> Dictionary:
+func _drive_success_case(tree: SceneTree, server: FakeLspServer, client, expected_text: String = "") -> Dictionary:
 	var initialize_sent := false
 	var diagnostics_sent := false
 	for _index in range(40):
@@ -253,6 +260,8 @@ func _drive_success_case(tree: SceneTree, server: FakeLspServer, client) -> Dict
 				var params = message.get("params", {})
 				var text_document = params.get("textDocument", {}) if params is Dictionary else {}
 				var uri := str((text_document as Dictionary).get("uri", ""))
+				if not expected_text.is_empty() and text_document.get("text", "") != expected_text:
+					return _failure("Partial LSP writes must preserve the entire UTF-8 document.")
 				server.queue_publish_diagnostics(uri, [
 					{
 						"severity": 1,
