@@ -37,7 +37,7 @@ func project(model: Dictionary) -> Dictionary:
 func _build_overview_health_text(self_diagnostics: Dictionary, localization) -> String:
 	var status = str(self_diagnostics.get("status", "ok"))
 	if self_diagnostics.is_empty():
-		return _get_localized_text(localization, "self_diag_empty", "No diagnostics available")
+		return _get_localized_text(localization, "self_diag_unavailable", "Diagnostics unavailable")
 	var active_incidents = int(self_diagnostics.get("active_incident_count", 0))
 	var status_text = _get_self_diag_status_text(status, localization)
 	if active_incidents > 0:
@@ -163,7 +163,7 @@ func _project_self_diagnostics(model: Dictionary, diagnostics: Dictionary, local
 		return {
 			"badge_text": "",
 			"badge_color": _get_self_diag_status_color("ok"),
-			"summary_text": _get_localized_text(localization, "self_diag_empty", ""),
+			"summary_text": _get_localized_text(localization, "self_diag_unavailable", "Diagnostics unavailable"),
 			"details_text": "",
 			"clear_disabled": true,
 			"copy_text": str(model.get("self_diagnostic_copy_text", ""))
@@ -254,7 +254,7 @@ func _project_language_options(model: Dictionary, localization) -> Array:
 		options.append({
 			"text": _get_language_display_name(localization, language_code, current_language),
 			"value": language_code,
-			"selected": language_code == current_language
+			"selected": language_code.replace("-", "_") == current_language.replace("-", "_")
 		})
 	return options
 

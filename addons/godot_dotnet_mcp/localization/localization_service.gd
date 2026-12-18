@@ -154,6 +154,7 @@ func _detect_system_language() -> String:
 
 
 func set_language(lang_code: String) -> void:
+	lang_code = lang_code.replace("-", "_")
 	if lang_code.is_empty():
 		_current_language = _detect_system_language()
 		return
@@ -182,13 +183,14 @@ func get_available_language_codes() -> Array[String]:
 
 
 func get_language_display_name(lang_code: String, current_lang: String = "") -> String:
+	lang_code = lang_code.replace("-", "_")
 	var native_name = str(LANGUAGE_NATIVE_NAMES.get(lang_code, AVAILABLE_LANGUAGES.get(lang_code, lang_code)))
 	var english_name = str(AVAILABLE_LANGUAGES.get(lang_code, native_name))
 	return "%s (%s)" % [english_name, native_name]
 
 
 func get_text_for(lang_code: String, key: String) -> String:
-	var resolved_lang := lang_code if not lang_code.is_empty() else _current_language
+	var resolved_lang := lang_code.replace("-", "_") if not lang_code.is_empty() else _current_language
 	var current_translations: Dictionary = _translations.get(resolved_lang, {})
 	if current_translations.has(key):
 		return str(current_translations[key])

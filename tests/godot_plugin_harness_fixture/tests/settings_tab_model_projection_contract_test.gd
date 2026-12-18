@@ -59,6 +59,9 @@ class LegacyUpdateLocalization extends FakeLocalization:
 
 func run_case(_tree: SceneTree) -> Dictionary:
 	var service = SettingsTabModelProjectionServiceScript.new()
+	var hyphenated: Dictionary = service.project({"localization": FakeLocalization.new(), "current_language": "zh-CN"})
+	if _selected_option_value(hyphenated.options.languages) != "zh_CN":
+		return _failure("Settings must select the matching catalog locale for hyphenated codes.")
 	var projected: Dictionary = service.project({
 		"localization": FakeLocalization.new(),
 		"settings": {
