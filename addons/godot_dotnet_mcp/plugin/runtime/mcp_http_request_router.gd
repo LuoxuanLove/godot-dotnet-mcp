@@ -405,6 +405,8 @@ func _build_mcp_post_sse_response(headers: Dictionary, json_rpc_response: Dictio
 	var should_queue_event := establish_session or has_existing_session
 	var session_id := _resolve_mcp_session_id(headers, not establish_session) if should_queue_event else ""
 	var event := _append_sse_event(session_id, json_rpc_response.duplicate(true), "streamable-http-post") if should_queue_event else _build_one_shot_sse_event(json_rpc_response)
+	if event.is_empty():
+		return {"status": 500, "error": tr("SSE response exceeds the supported event size.")}
 	var response := {
 		"status": 200,
 		"_raw_body": _format_sse_events([event]),

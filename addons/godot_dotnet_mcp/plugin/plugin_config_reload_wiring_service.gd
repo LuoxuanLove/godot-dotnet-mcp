@@ -24,7 +24,7 @@ func schedule_plugin_reenable(context: Dictionary) -> bool:
 	return true
 
 
-func schedule_plugin_reenable_deferred(context: Dictionary) -> bool:
+func schedule_plugin_reenable_deferred(context: Dictionary, acknowledgement_id: String = "") -> bool:
 	var editor_interface = _call_value(context.get("get_editor_interface", Callable()), null)
 	if editor_interface == null:
 		return false
@@ -39,15 +39,15 @@ func schedule_plugin_reenable_deferred(context: Dictionary) -> bool:
 	var timer = tree.create_timer(REENABLE_DEFER_SECONDS)
 	var callback: Callable = context.get("complete_plugin_reenable_schedule", Callable())
 	if callback.is_valid():
-		timer.timeout.connect(_finish_after_responses.bind(tree, callback), CONNECT_ONE_SHOT)
+		WriteBuffer.expect_reload(acknowledgement_id)
+		timer.timeout.connect(_finish_after_responses.bind(tree, callback, acknowledgement_id), CONNECT_ONE_SHOT)
 	return true
 
 
-func _finish_after_responses(tree, callback: Callable) -> void:
-	# Snapshot only finite responses already in flight. Later requests cannot delay reload.
-	var writes := WriteBuffer.pending_http_writes()
-	while WriteBuffer.still_pending(writes):
+func _finish_after_responses(tree, callback: Callable, acknowledgement_id: String) -> void:
+	while callback.is_valid() and WriteBuffer.reload_pending(acknowledgement_id):
 		await tree.process_frame
+	WriteBuffer.expect_reload("")
 	if callback.is_valid():
 		callback.call()
 

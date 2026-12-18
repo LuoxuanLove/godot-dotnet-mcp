@@ -11,6 +11,8 @@ const MAX_PACKET_BYTES := 32 * 1024 * 1024
 
 # Weak entries let the socket own the payload even on abrupt server teardown.
 static var _writers: Dictionary = {}
+static var _reload_id := ""
+static var _acknowledgement: WeakRef
 
 
 static func retained_bytes() -> int:
@@ -30,31 +32,31 @@ static func cancel(client: StreamPeerTCP) -> void:
 		client.remove_meta(PENDING)
 
 
-static func pending_http_writes() -> Array:
-	var writes := []
-	for entry in _writers.values():
-		var peer: StreamPeerTCP = entry.get_ref()
-		if peer != null and pending(peer) and peer.get_meta(PENDING).kind == "http":
-			writes.append(entry)
-	return writes
+static func expect_reload(request_id: String) -> void:
+	_reload_id = request_id
+	_acknowledgement = null
 
 
-static func still_pending(writes: Array) -> bool:
-	for entry in writes:
-		var peer: StreamPeerTCP = entry.get_ref()
-		if peer != null and is_same(_writers.get(peer.get_instance_id()), entry):
-			var state: Dictionary = peer.get_meta(PENDING)
-			if Time.get_ticks_msec() - int(state.last_progress) < STALL_TIMEOUT_MS:
-				return true
-	return false
+static func identify_response(client: StreamPeerTCP, body: String) -> void:
+	if _reload_id.is_empty() or _acknowledgement != null or not pending(client):
+		return
+	if body.contains(_reload_id) and body.contains("plugin_lifecycle_reload"):
+		_acknowledgement = _writers.get(client.get_instance_id())
+
+
+static func reload_pending(request_id: String) -> bool:
+	if request_id.is_empty() or request_id != _reload_id or _acknowledgement == null:
+		return false
+	var peer: StreamPeerTCP = _acknowledgement.get_ref()
+	return peer != null and is_same(_writers.get(peer.get_instance_id()), _acknowledgement)
 
 
 static func pending(client: StreamPeerTCP) -> bool:
 	return client.has_meta(PENDING)
 
 
-static func can_admit(byte_count: int) -> bool:
-	return byte_count <= MAX_PACKET_BYTES and byte_count <= MAX_RETAINED_BYTES - retained_bytes()
+static func can_admit(byte_count: int, total_limit: int = MAX_RETAINED_BYTES) -> bool:
+	return byte_count <= MAX_PACKET_BYTES and byte_count <= total_limit - retained_bytes()
 
 
 static func send(client: StreamPeerTCP, bytes: PackedByteArray, kind: String) -> Error:

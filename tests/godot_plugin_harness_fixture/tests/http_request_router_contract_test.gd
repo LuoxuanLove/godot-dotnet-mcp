@@ -135,6 +135,10 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	router.configure(context)
 	var replay_queue = router.get("_sse_event_queue")
 	var cursor: Dictionary = replay_queue.append_event("large-replay", "message", "seed")
+	replay_queue._max_event_bytes = 128
+	if not replay_queue.append_event("large-replay", "message", "字".repeat(256)).is_empty():
+		return _failure("Unsuitable replay events must be rejected before entering history.")
+	replay_queue._max_event_bytes = 1024 * 1024
 	replay_queue.append_event("large-replay", "message", "字".repeat(60000))
 	replay_queue.append_event("large-replay", "message", "文".repeat(60000))
 	var opening: Dictionary = router._build_mcp_sse_stream_response({"mcp-session-id": "large-replay", "last-event-id": cursor.id})

@@ -5,6 +5,9 @@ class_name MCPHttpSseEventQueue
 const SSE_RETRY_MS := 1000
 const MAX_EVENTS_PER_SESSION := 32
 const DELIVERY_BYTES := 256 * 1024
+const WriteBuffer = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_write_buffer.gd")
+# Reserve space for the HTTP envelope on a finite response or replay.
+var _max_event_bytes := WriteBuffer.MAX_PACKET_BYTES - 64 * 1024
 const MAX_SESSIONS := 64
 
 var _event_logs: Dictionary = {}
@@ -28,17 +31,22 @@ func dispose() -> void:
 
 func append_event(session_id: String, event_name: String, payload: Variant, id_prefix: String = "streamable-http") -> Dictionary:
 	var normalized_session := _normalize_session_id(session_id)
-	_touch_session(normalized_session)
-	_issued_sessions[normalized_session] = true
-	_terminated_sessions.erase(normalized_session)
-	_remember_session_id_prefix(normalized_session, id_prefix)
-	var event_id := _build_event_id(normalized_session, id_prefix)
+	var next_counter := int(_event_counters.get(normalized_session, 0)) + 1
+	var event_id := _build_event_id(normalized_session, id_prefix, next_counter)
 	var event := {
 		"id": event_id,
 		"event": event_name if not event_name.strip_edges().is_empty() else "message",
 		"retry": SSE_RETRY_MS,
 		"data": _duplicate_event_payload(payload)
 	}
+	var encoded := format_events([event])
+	if encoded.length() * 4 > _max_event_bytes and encoded.to_utf8_buffer().size() > _max_event_bytes:
+		return {}
+	_touch_session(normalized_session)
+	_issued_sessions[normalized_session] = true
+	_terminated_sessions.erase(normalized_session)
+	_remember_session_id_prefix(normalized_session, id_prefix)
+	_event_counters[normalized_session] = next_counter
 	var log := _log_ref_for_session(normalized_session)
 	log.append(event)
 	var base_index := int(_event_base_indices.get(normalized_session, 0))
@@ -191,9 +199,10 @@ static func format_prefix(events: Array, budget: int = DELIVERY_BYTES) -> Dictio
 			_format_event_data((event as Dictionary).get("data", {}))
 		]
 		# Preserve event boundaries. A single larger event can use several socket slices.
-		size += frame.to_utf8_buffer().size()
-		if budget > 0 and size > budget and not body.is_empty():
-			break
+		if budget > 0:
+			size += frame.to_utf8_buffer().size()
+			if size > budget and not body.is_empty():
+				break
 		body += frame
 		count += 1
 		if budget > 0 and size >= budget:
@@ -239,9 +248,7 @@ func _touch_session(session_id: String) -> void:
 		_terminated_sessions.erase(evicted_session)
 
 
-func _build_event_id(session_id: String, id_prefix: String) -> String:
-	var next_counter := int(_event_counters.get(session_id, 0)) + 1
-	_event_counters[session_id] = next_counter
+func _build_event_id(session_id: String, id_prefix: String, next_counter: int) -> String:
 	return "%s-%s-%d" % [
 		_sanitize_sse_token(id_prefix),
 		_sanitize_sse_token(session_id),

@@ -3035,7 +3035,8 @@ func _request_plugin_lifecycle_reload(source: String = "unknown") -> Dictionary:
 	var lifecycle_reload: Dictionary = PluginInstanceFreshness.mark_lifecycle_reload_requested(source)
 	var freshness := PluginInstanceFreshness.get_freshness_snapshot()
 	var maintenance := MCPMaintenanceContract.build_from_lifecycle(lifecycle_reload, freshness)
-	if not _schedule_plugin_reenable_deferred():
+	var acknowledgement_id := str(lifecycle_reload.get("last_request_id", "")) if source == "tool" else ""
+	if not _schedule_plugin_reenable_deferred(acknowledgement_id):
 		lifecycle_reload = PluginInstanceFreshness.mark_lifecycle_reload_failed("Plugin lifecycle reload bridge is unavailable", str(lifecycle_reload.get("last_request_id", "")))
 		freshness = PluginInstanceFreshness.get_freshness_snapshot()
 		maintenance = MCPMaintenanceContract.build_from_lifecycle(lifecycle_reload, freshness)
@@ -3842,8 +3843,8 @@ func _schedule_plugin_reenable() -> bool:
 	return _config_reload_wiring_service.schedule_plugin_reenable(_get_config_reload_wiring_context())
 
 
-func _schedule_plugin_reenable_deferred() -> bool:
-	return _config_reload_wiring_service.schedule_plugin_reenable_deferred(_get_config_reload_wiring_context())
+func _schedule_plugin_reenable_deferred(acknowledgement_id: String = "") -> bool:
+	return _config_reload_wiring_service.schedule_plugin_reenable_deferred(_get_config_reload_wiring_context(), acknowledgement_id)
 
 
 func _complete_plugin_reenable_schedule() -> void:

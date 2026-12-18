@@ -1022,7 +1022,7 @@ func _run_partial_response_contract(tree: SceneTree) -> Dictionary:
 	var transport = HttpTransportServiceScript.new()
 	var responses = ResponseService.new()
 	var context = HttpTransportContextScript.new()
-	var payload := "音乐".repeat(60000)
+	var payload := "plugin_lifecycle_reload reload_123 " + "音乐".repeat(60000)
 	var paths: Array[String] = []
 	context.route_request_async = func(_method, path, _body, _headers):
 		paths.append(path)
@@ -1042,6 +1042,7 @@ func _run_partial_response_contract(tree: SceneTree) -> Dictionary:
 		return _failure("Could not connect the partial write reader.")
 	var peer: StreamPeerTCP = state.get_clients_snapshot()[0]
 	state.set_pending_data(peer, "GET /large HTTP/1.1\r\n\r\nGET /next HTTP/1.1\r\n\r\n")
+	WriteBuffer.expect_reload("reload_123")
 	transport.process_frame(server, true, 0.016)
 	if not WriteBuffer.pending(peer) or paths != ["/large"]:
 		return _failure("A large response must yield before routing the next request.")
@@ -1050,7 +1051,14 @@ func _run_partial_response_contract(tree: SceneTree) -> Dictionary:
 		return _failure("Output admission must reserve the entire packet before sending its prefix.")
 	var reload_service = preload("res://addons/godot_dotnet_mcp/plugin/plugin_config_reload_wiring_service.gd").new()
 	var completed := []
-	reload_service.call("_finish_after_responses", tree, func(): completed.append(true))
+	if WriteBuffer.reload_pending("") or WriteBuffer.reload_pending("other"):
+		return _failure("Dock reloads and unrelated requests must not wait for this response.")
+	var packet: Dictionary = peer.get_meta(WriteBuffer.PENDING)
+	var limit: int = packet.bytes.size() + 1024
+	if not WriteBuffer.can_admit(1024, limit) or WriteBuffer.can_admit(1025, limit):
+		return _failure("Admission must charge the entire retained packet after a partial write.")
+	packet.last_progress = Time.get_ticks_msec() - WriteBuffer.STALL_TIMEOUT_MS
+	reload_service.call("_finish_after_responses", tree, func(): completed.append(true), "reload_123")
 	state._client_states[peer].last_seen_at_unix = int(Time.get_unix_time_from_system()) - 60
 	var received := PackedByteArray()
 	for _i in range(120):

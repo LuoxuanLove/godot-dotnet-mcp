@@ -180,7 +180,10 @@ func send_http_response(client: StreamPeerTCP, data: Dictionary, no_body: bool =
 	var packet := headers.to_utf8_buffer()
 	packet.append_array(body_bytes)
 	_log_message("HTTP response: status=%d, size=%d bytes" % [status_code, body_bytes.size()], "debug")
-	return _send_packet(client, packet, "http")
+	var accepted := _send_packet(client, packet, "http")
+	if accepted:
+		WriteBuffer.identify_response(client, body)
+	return accepted
 
 
 func send_sse_stream_open(client: StreamPeerTCP, stream_data: Dictionary) -> bool:
