@@ -1,0 +1,62 @@
+docs/en/testing/plugin-headless-testing.md
+  s_8f17038b33b01e::t_e295812609f3ca 18-19,21
+  s_8f17038b33b01e::t_dbf96fa78afebe 20
+docs/ko/변경-로그.md
+  s_8f17038b33b01e::t_dbf96fa78afebe 11
+tests/godot48_smoke/addons/smoke/plugin.cfg
+  s_8f17038b33b01e::t_c54b7e6d2e4c31 1-2,4-5
+  s_8f17038b33b01e::t_19c28f153d9c8c 3,6
+.github/workflows/validate-plugin.yml
+  s_8f17038b33b01e::t_c54b7e6d2e4c31 21-34,36-40
+  s_8f17038b33b01e::t_61528ff87002c8 35
+tests/godot48_smoke/global.json
+  s_8f17038b33b01e::t_c54b7e6d2e4c31 1-7
+tests/godot48_smoke/editor.godot
+  s_8f17038b33b01e::t_ce825ec37e76ad 1-8
+scripts/test_godot48_smoke.ps1
+  s_8f17038b33b01e::t_261b3ceed587c8 12-20,26-37,48-49
+  s_8f17038b33b01e::t_c54b7e6d2e4c31 1-11,21-25,38-47,50-53
+docs/en/CHANGELOG.md
+  s_8f17038b33b01e::t_dbf96fa78afebe 11
+docs/zh-CN/变更日志.md
+  s_8f17038b33b01e::t_dbf96fa78afebe 12
+docs/zh-CN/测试/插件无头测试.md
+  s_8f17038b33b01e::t_e295812609f3ca 18-19,21
+  s_8f17038b33b01e::t_dbf96fa78afebe 20
+tests/godot48_smoke/addons/smoke/probe.gd
+  s_8f17038b33b01e::t_ce825ec37e76ad 1-10
+docs/ko/테스트/플러그인-헤드리스-테스트.md
+  s_8f17038b33b01e::t_dbf96fa78afebe 20
+  s_8f17038b33b01e::t_e295812609f3ca 18-19,21
+tests/godot48_smoke/addons/smoke/Smoke.cs
+  s_8f17038b33b01e::t_824d1240fa3498 3,5,7,9-10,14-15
+  s_8f17038b33b01e::t_c54b7e6d2e4c31 1-2,4,6,8,11-13,16-17
+tests/godot48_smoke/project.godot
+  s_8f17038b33b01e::t_c54b7e6d2e4c31 1-3,5-9
+  s_8f17038b33b01e::t_5f9b1afbf134c9 4
+tests/godot48_smoke/Smoke.tscn
+  s_8f17038b33b01e::t_ce825ec37e76ad 1-6
+docs/ja/変更履歴.md
+  s_8f17038b33b01e::t_dbf96fa78afebe 11
+docs/ja/テスト/プラグインヘッドレステスト.md
+  s_8f17038b33b01e::t_dbf96fa78afebe 20
+  s_8f17038b33b01e::t_e295812609f3ca 18-19,21
+tests/godot48_smoke/Godot48Smoke.csproj
+  s_8f17038b33b01e::t_c54b7e6d2e4c31 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "01ee76615d75485495597603fbaa5d4c31276bcf",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
