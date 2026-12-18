@@ -138,9 +138,18 @@ class FakeScreenshotTexture:
 	extends RefCounted
 
 	var _image := FakeScreenshotImage.new()
+	var get_image_call_count := 0
+	var image_available := true
+
+	func get_width() -> int:
+		return _image.width
+
+	func get_height() -> int:
+		return _image.height
 
 	func get_image():
-		return _image
+		get_image_call_count += 1
+		return _image if image_available else null
 
 
 class FakeEditorViewport:
@@ -1083,9 +1092,13 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var display_numeric_value_path := str(display_numeric_value.get_path())
 	var observed_button_path := str(observed_button.get_path())
 	var input_only_button_path := str(input_only_button.get_path())
+	var viewport_texture = editor_interface.get_base_control().get_viewport().get_texture()
+	var image_reads_before: int = viewport_texture.get_image_call_count
+	viewport_texture.image_available = false
 	var list_controls_result: Dictionary = executor.execute("ui_control", {
 		"action": "list_visible",
-		"class_name": "LineEdit"
+		"class_name": "LineEdit",
+		"include_hidden": true
 	})
 	if not bool(list_controls_result.get("success", false)):
 		return _failure("Editor ui_control list_visible failed through the split service path.")
@@ -1100,6 +1113,17 @@ func run_case(tree: SceneTree) -> Dictionary:
 		return _failure("Editor ui_control get_control failed through the split service path.")
 	if str(get_control_result.get("data", {}).get("control", {}).get("class", "")) != "LineEdit":
 		return _failure("Editor ui_control get_control should preserve the control class.")
+	if viewport_texture.get_image_call_count != image_reads_before:
+		return _failure("Control enumeration and inspection must not read viewport pixels, including unavailable images.")
+	viewport_texture._image.width = 640
+	viewport_texture._image.height = 360
+	var scaled_control: Dictionary = executor.execute("ui_control", {"action": "get_control", "target_path": search_field_path})
+	var scaled_mapping: Dictionary = scaled_control.get("data", {}).get("control", {}).get("coordinate_mapping", {})
+	if scaled_mapping.get("screenshot_size", {}) != {"x": 640, "y": 360} or scaled_mapping.get("viewport_to_screenshot_scale", {}) != {"x": 2.0, "y": 2.0}:
+		return _failure("Control coordinate metadata must derive screenshot dimensions and scale from texture size.")
+	viewport_texture._image.width = 320
+	viewport_texture._image.height = 180
+	viewport_texture.image_available = true
 
 	var focus_control_result: Dictionary = executor.execute("ui_control", {
 		"action": "focus_control",
@@ -1234,6 +1258,7 @@ func run_case(tree: SceneTree) -> Dictionary:
 	if not bool(refresh_button.button_pressed):
 		return _failure("Editor ui_control activate_control should activate the target control.")
 
+	image_reads_before = viewport_texture.get_image_call_count
 	var capture_control_result: Dictionary = executor.execute("ui_control", {
 		"action": "capture_control",
 		"target_path": search_field_path,
@@ -1241,6 +1266,8 @@ func run_case(tree: SceneTree) -> Dictionary:
 	})
 	if not bool(capture_control_result.get("success", false)):
 		return _failure("Editor ui_control capture_control failed through the split service path.")
+	if viewport_texture.get_image_call_count != image_reads_before + 1:
+		return _failure("Control capture must read pixels once while its returned metadata avoids another readback.")
 	var control_capture_path := ProjectSettings.globalize_path(str(capture_control_result.get("data", {}).get("path", "")))
 	if not FileAccess.file_exists(control_capture_path):
 		return _failure("Editor ui_control capture_control did not create the cropped PNG file.")

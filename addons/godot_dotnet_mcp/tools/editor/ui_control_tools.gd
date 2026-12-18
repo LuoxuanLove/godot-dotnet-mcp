@@ -1962,12 +1962,9 @@ func _read_viewport_image_size(control) -> Vector2i:
 	if viewport == null or not viewport.has_method("get_texture"):
 		return Vector2i()
 	var texture = viewport.get_texture()
-	if texture == null or not texture.has_method("get_image"):
+	if texture == null or not texture.has_method("get_width") or not texture.has_method("get_height"):
 		return Vector2i()
-	var image = texture.get_image()
-	if image == null:
-		return Vector2i()
-	return Vector2i(int(image.get_width()), int(image.get_height()))
+	return Vector2i(int(texture.get_width()), int(texture.get_height()))
 
 
 func _read_os_window_rect() -> Rect2i:
