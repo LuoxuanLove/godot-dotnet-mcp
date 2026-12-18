@@ -27,7 +27,11 @@ func reload_domain(category: String, context: Dictionary) -> Dictionary:
 	var runtime_by_category: Dictionary = _runtime_by_category(context)
 	var definitions_by_category: Dictionary = _tool_definitions_by_category(context)
 	var old_runtime: Dictionary = _dictionary(runtime_by_category.get(category, {}))
-	var definitions_before := _array(definitions_by_category.get(category, []))
+	var state_before: Dictionary = {}
+	if runtime_by_category.has(category):
+		state_before["runtime"] = old_runtime
+	if definitions_by_category.has(category):
+		state_before["definitions"] = _array(definitions_by_category[category])
 	var reload_started := Time.get_ticks_usec()
 
 	var instantiate_result: Dictionary = _call_dictionary(context.get("instantiate_executor", Callable()), [category, true, "reload"])
@@ -36,7 +40,7 @@ func reload_domain(category: String, context: Dictionary) -> Dictionary:
 		MCPDebugBuffer.record("error", "tool_loader",
 			"Domain %s reload failed: %s" % [category, reload_err])
 		_call_void(context.get("record_reload_incident", Callable()), [category, reload_err, "reload_domain"])
-		_restore_previous_state(category, old_runtime, definitions_before, runtime_by_category, definitions_by_category)
+		_restore_previous_state(category, state_before, runtime_by_category, definitions_by_category)
 		return _call_status(context, _make_reload_status(context, "reload_domain", [], [], [{
 			"domain": category,
 			"error": reload_err
@@ -60,7 +64,7 @@ func reload_domain(category: String, context: Dictionary) -> Dictionary:
 			_finalize_successful_reload(category, context, reload_started, "Domain %s reloaded with no tool definitions (allowed) (%.0fms)" % [category, _elapsed_ms(reload_started)])
 			return _call_status(context, _make_reload_status(context, "reload_domain", [category], [], [], _elapsed_ms(reload_started)))
 		_call_void(context.get("record_reload_incident", Callable()), [category, "Reloaded tool domain did not expose any tool definitions", "reload_domain"])
-		_restore_previous_state(category, old_runtime, definitions_before, runtime_by_category, definitions_by_category)
+		_restore_previous_state(category, state_before, runtime_by_category, definitions_by_category)
 		return _call_status(context, _make_reload_status(context, "reload_domain", [], [], [{
 			"domain": category,
 			"error": "Reloaded tool domain did not expose any tool definitions"
@@ -110,11 +114,15 @@ func _finalize_successful_reload(category: String, context: Dictionary, reload_s
 		_call_void(context.get("unload_runtime", Callable()), [category, "reload_completed_disabled"])
 
 
-func _restore_previous_state(category: String, old_runtime: Dictionary, definitions_before: Array, runtime_by_category: Dictionary, definitions_by_category: Dictionary) -> void:
-	if not old_runtime.is_empty():
-		runtime_by_category[category] = old_runtime.duplicate(true)
-	if not definitions_before.is_empty():
-		definitions_by_category[category] = definitions_before.duplicate(true)
+func _restore_previous_state(category: String, state_before: Dictionary, runtime_by_category: Dictionary, definitions_by_category: Dictionary) -> void:
+	if state_before.has("runtime"):
+		runtime_by_category[category] = state_before["runtime"].duplicate(true)
+	else:
+		runtime_by_category.erase(category)
+	if state_before.has("definitions"):
+		definitions_by_category[category] = state_before["definitions"].duplicate(true)
+	else:
+		definitions_by_category.erase(category)
 
 
 func _make_reload_status(context: Dictionary, action: String, reloaded_domains: Array = [], skipped_domains: Array = [], failed_domains: Array = [], elapsed_ms: float = 0.0) -> Dictionary:

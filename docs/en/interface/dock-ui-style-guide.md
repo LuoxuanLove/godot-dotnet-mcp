@@ -1,5 +1,7 @@
 # Dock UI Style Guide
 
+When tab titles do not fit, show all pages in a native OptionButton. Keep configuration copy keyboard focusable. Enter previews a selected catalog row. Shift+F10 or Menu opens its actions.
+
 This guide is the shared visual and interaction contract for every Godot .NET MCP Dock page. New pages and material changes to existing pages should follow it unless an editor limitation is documented and covered by a focused test.
 
 ## Principles
