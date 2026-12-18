@@ -146,6 +146,9 @@ func _set_main_screen(ei, screen: String) -> Dictionary:
 	var target = ei.get_dock_by_name(resolved_screen) if is_dock else null
 	if is_dock and is_instance_valid(target) and target.has_method("make_visible"):
 		target.make_visible()
+		# Leaving the Script workspace can also require a main screen switch.
+		if is_instance_valid(target) and not _control_visible(target) and ei.has_method("set_main_screen_editor") and ei.get_dock_by_name(resolved_screen) == target:
+			ei.set_main_screen_editor(resolved_screen)
 	elif not is_dock and ei.has_method("set_main_screen_editor"):
 		ei.set_main_screen_editor(resolved_screen)
 	else:

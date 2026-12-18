@@ -550,6 +550,16 @@ class FakeDockInterface:
 		return docks.get(label)
 
 
+class FakeMainScreenDockInterface:
+	extends FakeDockInterface
+
+	var requested := ""
+
+	func set_main_screen_editor(label: String) -> void:
+		requested = label
+		docks[label].visible = true
+
+
 class FakeEditorInterface:
 	extends RefCounted
 
@@ -693,6 +703,12 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var split: Dictionary = executor.execute("status", {"action": "get_main_screen"})
 	if split.data.current_screen != "" or split.data.current_screen_source != "unavailable":
 		return _failure("Split docks cannot identify a single current screen from visibility.")
+	var main_screen_interface := FakeMainScreenDockInterface.new()
+	main_screen_interface.docks["2D"].ignore_activation = true
+	executor.configure_context({"editor_interface": main_screen_interface})
+	var main_switch: Dictionary = executor.execute("status", {"action": "set_main_screen", "screen": "2d"})
+	if main_screen_interface.requested != "2D" or not main_switch.data.switch_verified:
+		return _failure("A hidden workspace dock should retry with the canonical main screen name.")
 	executor.configure_context({"editor_interface": RefCounted.new()})
 	var unsupported: Dictionary = executor.execute("status", request)
 	if unsupported.get("success", true) or unsupported.get("data", {}).get("switch_requested", true):
