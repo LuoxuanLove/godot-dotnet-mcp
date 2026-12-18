@@ -8,7 +8,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Added Godot 4.8 smoke checks for editor script loading and .NET 10 scene execution.
 - Simplified the Settings layout into compact general and update cards, removed redundant update-policy and repository text, moved the Development branch selector above the update actions, and now show stable and development version histories together in side-by-side panels on wide Docks (stacked on narrow Docks) instead of hiding one channel behind navigation controls.
 - Added a four-language Dock UI style guide covering information hierarchy, spacing, editor-native theme use, action priority, responsive behavior, accessibility, localization, and acceptance checks for every page.
 - Reworked the Settings update area into an integrated version manager with stable and development panels, cached release/tag and branch commit tables, independent source controls, explicit row-level Switch actions, and one-click update guards that refuse rollback or divergent targets unless the user switches manually.
@@ -17,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Made version selection highlight the whole row and set that exact ref/commit as the comparison target without switching versions or making a network request.
 - Unified the Dock Resources and Prompts tabs around a single Tools-style tree, removing separate Catalog/Diagnostics view toggles while keeping protocol metadata in the selected-entry detail pane.
 - Matched the Dock Resources and Prompts catalog spacing, tree chrome, and row actions to the Tools tab by moving copy, preview, clear, and copy-preview actions into the tree context menu.
+- Added Godot 4.8 smoke checks for editor script loading and .NET 10 scene execution.
 
 ### Fixed
 
