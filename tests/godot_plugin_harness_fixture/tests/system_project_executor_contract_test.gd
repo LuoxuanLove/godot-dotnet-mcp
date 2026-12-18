@@ -28,6 +28,14 @@ class FakeBridge extends RefCounted:
 	func get_tool_loader():
 		return _tool_loader
 
+	var builds := 0
+
+	func call_atomic_async(tool_name: String, args: Dictionary = {}) -> Dictionary:
+		if tool_name == "debug_dotnet" and args.get("action") == "build":
+			builds += 1
+			return success({"error_count": 2, "diagnostics_available": true, "errors": []})
+		return call_atomic(tool_name, args)
+
 	func call_atomic(tool_name: String, args: Dictionary = {}) -> Dictionary:
 		match tool_name:
 			"editor_status":
@@ -83,6 +91,8 @@ class FakeBridge extends RefCounted:
 					_:
 						return error("Unsupported debug_runtime_bridge action")
 			"debug_dotnet":
+				if str(args.get("action", "")) != "get_last_result":
+					return error("State and lifecycle probes must not trigger a synchronous dotnet build.")
 				return success({"error_count": 1, "errors": [{"severity": "error", "message": "CS1001", "source_file": "Player.cs", "source_line": 3}]})
 			"debug_performance":
 				return success({"value": 60})
@@ -1069,6 +1079,14 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	if not ((failing_run_data as Dictionary).get("runtime_control_status", {}) is Dictionary):
 		return _failure("project_lifecycle(action=start) failure should include runtime_control_status.")
 
+	if bridge.builds != 0:
+		return _failure("Passive state calls must not start .NET builds.")
+	var refreshed: Dictionary = await executor.execute_async("runtime_diagnose", {"include_compile_errors": true})
+	if bridge.builds != 1 or refreshed.data.compile_error_count != 2 or not refreshed.data.compile_diagnostics_available:
+		return _failure("Explicit asynchronous diagnosis must collect fresh build errors.")
+	var skipped: Dictionary = await executor.execute_async("runtime_diagnose", {"include_compile_errors": false})
+	if bridge.builds != 1 or skipped.data.compile_diagnostics_available:
+		return _failure("Diagnostics with compilation disabled must not launch a build.")
 	var runtime_diagnose: Dictionary = executor.execute("runtime_diagnose", {
 		"include_compile_errors": true,
 		"include_performance": true

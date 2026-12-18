@@ -265,6 +265,11 @@ func execute(tool_name: String, args: Dictionary) -> Dictionary:
 
 func execute_async(tool_name: String, args: Dictionary) -> Dictionary:
 	MCPDebugBuffer.record("debug", "system", "tool_async: %s" % tool_name)
+	if tool_name == "runtime_diagnose" and bool(args.get("include_compile_errors", true)) and bridge.has_method("call_atomic_async"):
+		var build: Dictionary = await bridge.call_atomic_async("debug_dotnet", {"action": "build"})
+		if bridge == null:
+			return {"success": false, "error": "Diagnostic session closed."}
+		return _execute_runtime_diagnose(args, build)
 	if tool_name == "project_lifecycle" and _project_lifecycle_action(args) != "start":
 		return execute(tool_name, args)
 	if tool_name == "project_lifecycle" and _has_lifecycle_log_markers(args):
@@ -1130,6 +1135,8 @@ func _build_runtime_capabilities(project_info: Dictionary, dotnet_build_data: Di
 	var can_start_project := blocking_reasons.is_empty()
 	return {
 		"editor_interface_available": editor_interface_available,
+		"compile_diagnostics_available": bool(dotnet_build_data.get("diagnostics_available", dotnet_build_data.has("error_count"))),
+		"compile_diagnostics_source": str(dotnet_build_data.get("source", "last_explicit_build")),
 		"editor_run_available": editor_interface_available,
 		"can_start_project": can_start_project,
 		"can_enable_runtime_control": bool(runtime_control.get("can_enable_runtime_control", false)),
@@ -1200,7 +1207,7 @@ func _build_project_state_summary(_args: Dictionary = {}) -> Dictionary:
 	var dotnet_result: Dictionary = bridge.call_atomic("project_dotnet", {})
 	var runtime_summary_result: Dictionary = bridge.call_atomic("debug_runtime_bridge", {"action": "get_summary"})
 	var scene_snapshot_result: Dictionary = bridge.call_atomic("debug_runtime_bridge", {"action": "get_scene_snapshot"})
-	var dotnet_build_result: Dictionary = bridge.call_atomic("debug_dotnet", {"action": "build"})
+	var dotnet_build_result: Dictionary = bridge.call_atomic("debug_dotnet", {"action": "get_last_result"})
 	var failed_result := {}
 	for result in [project_info_result, dotnet_result, runtime_summary_result, scene_snapshot_result, dotnet_build_result]:
 		if result is Dictionary and not bool(result.get("success", false)):
@@ -1462,7 +1469,7 @@ func _execute_project_state_full(args: Dictionary, collect_file_paths: bool = tr
 	var compile_error_count := 0
 	var dotnet_errors_data: Dictionary = {}
 	if bool(dotnet_result.get("success", false)):
-		dotnet_errors_data = _helpers().extract_data(bridge.call_atomic("debug_dotnet", {"action": "build"}))
+		dotnet_errors_data = _helpers().extract_data(bridge.call_atomic("debug_dotnet", {"action": "get_last_result"}))
 		compile_error_count = int(dotnet_errors_data.get("error_count", 0))
 
 	var current_scene := ""
@@ -2143,7 +2150,7 @@ func _project_lifecycle_foreground_options_requested(args: Dictionary) -> bool:
 func _build_project_lifecycle_foreground_required_context(custom_scene: String, args: Dictionary) -> Dictionary:
 	var project_info_result: Dictionary = bridge.call_atomic("project_info", {"action": "get_info"})
 	var project_info: Dictionary = _helpers().extract_data(project_info_result)
-	var dotnet_build_result: Dictionary = bridge.call_atomic("debug_dotnet", {"action": "build"})
+	var dotnet_build_result: Dictionary = bridge.call_atomic("debug_dotnet", {"action": "get_last_result"})
 	var dotnet_build_data: Dictionary = _helpers().extract_data(dotnet_build_result)
 	var runtime_summary := _get_runtime_summary()
 	var runtime_control_status := _build_runtime_control_state_section()
@@ -2171,7 +2178,7 @@ func _build_project_lifecycle_foreground_required_context(custom_scene: String, 
 func _build_project_lifecycle_failure_context(custom_scene: String, run_result: Dictionary) -> Dictionary:
 	var project_info_result: Dictionary = bridge.call_atomic("project_info", {"action": "get_info"})
 	var project_info: Dictionary = _helpers().extract_data(project_info_result)
-	var dotnet_build_result: Dictionary = bridge.call_atomic("debug_dotnet", {"action": "build"})
+	var dotnet_build_result: Dictionary = bridge.call_atomic("debug_dotnet", {"action": "get_last_result"})
 	var dotnet_build_data: Dictionary = _helpers().extract_data(dotnet_build_result)
 	var runtime_summary := _get_runtime_summary()
 	var runtime_control_status := _build_runtime_control_state_section()
@@ -2256,7 +2263,7 @@ func _build_project_lifecycle_success_capabilities(custom_scene: String) -> Dict
 	var project_info: Dictionary = _helpers().extract_data(bridge.call_atomic("project_info", {"action": "get_info"}))
 	if not custom_scene.is_empty():
 		project_info["main_scene"] = custom_scene
-	var dotnet_build_data: Dictionary = _helpers().extract_data(bridge.call_atomic("debug_dotnet", {"action": "build"}))
+	var dotnet_build_data: Dictionary = _helpers().extract_data(bridge.call_atomic("debug_dotnet", {"action": "get_last_result"}))
 	return _build_runtime_capabilities(project_info, dotnet_build_data, _get_runtime_summary(), _build_runtime_control_state_section())
 
 
@@ -2271,7 +2278,7 @@ func _stop_project_lifecycle(_args: Dictionary) -> Dictionary:
 	return bridge.success({"stopped": true}, "Project stopped")
 
 
-func _execute_runtime_diagnose(args: Dictionary) -> Dictionary:
+func _execute_runtime_diagnose(args: Dictionary, build: Dictionary = {}) -> Dictionary:
 	var include_compile_errors := bool(args.get("include_compile_errors", true))
 	var include_performance := bool(args.get("include_performance", false))
 	var include_gd_errors := bool(args.get("include_gd_errors", false))
@@ -2297,8 +2304,12 @@ func _execute_runtime_diagnose(args: Dictionary) -> Dictionary:
 
 	var compile_errors: Array = []
 	var compile_error_count := 0
+	var compile_available := false
 	if include_compile_errors:
-		var dotnet_data: Dictionary = _helpers().extract_data(bridge.call_atomic("debug_dotnet", {"action": "build"}))
+		if build.is_empty():
+			build = bridge.call_atomic("debug_dotnet", {"action": "get_last_result"})
+		var dotnet_data: Dictionary = _helpers().extract_data(build)
+		compile_available = bool(dotnet_data.get("diagnostics_available", dotnet_data.has("error_count")))
 		compile_error_count = int(dotnet_data.get("error_count", 0))
 		for raw in dotnet_data.get("errors", []):
 			if not (raw is Dictionary):
@@ -2336,6 +2347,7 @@ func _execute_runtime_diagnose(args: Dictionary) -> Dictionary:
 		"runtime_errors": runtime_errors,
 		"compile_error_count": compile_error_count,
 		"compile_errors": compile_errors,
+		"compile_diagnostics_available": compile_available,
 		"performance": performance
 	}
 	if include_gd_errors:

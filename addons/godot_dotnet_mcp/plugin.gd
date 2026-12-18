@@ -263,6 +263,8 @@ func _dispose_lifecycle_services() -> void:
 	_localization = null
 	_user_tool_service = null
 	_user_tool_watch_service = null
+	if _config_service != null and _config_service.has_method("dispose"):
+		_config_service.dispose()
 	_config_service = null
 	if _config_tab_action_service != null:
 		_config_tab_action_service.dispose()

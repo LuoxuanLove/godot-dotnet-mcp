@@ -7,14 +7,14 @@ const SYSTEM_TOOL_ATOMIC_CHILDREN := {
 		{"tool": "project_dotnet",       "actions": []},
 		{"tool": "filesystem_directory", "actions": ["get_files"]},
 		{"tool": "debug_runtime_bridge", "actions": ["get_summary", "get_errors_context", "get_scene_snapshot", "get_recent_filtered"]},
-		{"tool": "debug_dotnet",         "actions": ["build"]}
+		{"tool": "debug_dotnet",         "actions": ["get_last_result"]}
 	],
 	"system_editor_state": [
 		{"tool": "editor_status",       "actions": ["get_info", "get_main_screen", "get_focus_context", "get_distraction_free", "get_godot_path"]},
 		{"tool": "editor_inspector",    "actions": ["get_edited", "get_selected_property"]},
 		{"tool": "editor_filesystem",   "actions": ["get_selected", "get_current_path"]},
 		{"tool": "debug_runtime_bridge", "actions": ["get_summary", "get_scene_snapshot", "get_errors_context", "get_recent_filtered"]},
-		{"tool": "debug_dotnet",         "actions": ["build"]}
+		{"tool": "debug_dotnet",         "actions": ["get_last_result"]}
 	],
 	"system_plugin_maintenance": [],
 	"system_editor_control": [
@@ -44,7 +44,7 @@ const SYSTEM_TOOL_ATOMIC_CHILDREN := {
 	],
 	"system_runtime_diagnose": [
 		{"tool": "debug_runtime_bridge", "actions": ["get_errors_context"]},
-		{"tool": "debug_dotnet",         "actions": ["build"]},
+		{"tool": "debug_dotnet",         "actions": ["build", "get_last_result"]},
 		{"tool": "debug_performance",    "actions": ["get_fps", "get_memory", "get_render_info"]}
 	],
 	"system_runtime_control": [{"tool": "runtime_control", "actions": ["status", "enable", "disable"]}],

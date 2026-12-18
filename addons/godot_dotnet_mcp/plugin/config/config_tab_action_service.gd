@@ -66,6 +66,8 @@ func handle_config_client_action_requested(client_id: String) -> void:
 
 func _handle_config_client_action_requested_async(client_id: String) -> void:
 	await _wait_one_frame()
+	if _localization == null:
+		return
 	var client_statuses = _get_client_install_statuses.call() if _get_client_install_statuses.is_valid() else {}
 	match client_id:
 		"claude_code":
@@ -190,6 +192,8 @@ func handle_config_write_requested(config_type: String, filepath: String, config
 
 func _handle_config_write_requested_async(config_type: String, filepath: String, config: String, client_name: String) -> void:
 	await _wait_one_frame()
+	if _localization == null:
+		return
 	var preflight = _config_service.preflight_write_config(config_type, filepath, config)
 	if not bool(preflight.get("success", false)):
 		_finish_client_action()
@@ -219,6 +223,8 @@ func handle_config_remove_requested(config_type: String, filepath: String, clien
 
 func _handle_config_remove_requested_async(config_type: String, filepath: String, client_name: String) -> void:
 	await _wait_one_frame()
+	if _localization == null:
+		return
 	var inspection = _config_service.inspect_config_entry(config_type, filepath)
 	if not bool(inspection.get("success", false)):
 		_finish_client_action()
@@ -331,6 +337,8 @@ func _perform_config_write_async(
 	allow_incompatible_overwrite: bool
 ) -> void:
 	await _wait_one_frame()
+	if _localization == null:
+		return
 	_perform_config_write(config_type, filepath, config, client_name, preflight, allow_incompatible_overwrite)
 	_finish_client_action()
 
@@ -360,6 +368,8 @@ func _perform_config_remove(config_type: String, filepath: String, client_name: 
 
 func _perform_config_remove_async(config_type: String, filepath: String, client_name: String, inspection: Dictionary) -> void:
 	await _wait_one_frame()
+	if _localization == null:
+		return
 	_perform_config_remove(config_type, filepath, client_name, inspection)
 	_finish_client_action()
 
@@ -621,6 +631,8 @@ func _toggle_claude_code_mcp_config(detection: Dictionary) -> void:
 	var client_name = _localization.get_text("config_client_claude_code")
 	if entry_status == "present":
 		var remove_result = await _execute_client_cli_command(executable_path, PackedStringArray(["mcp", "remove", MCP_SERVER_KEY]))
+		if _localization == null:
+			return
 		if not bool(remove_result.get("success", false)):
 			_show_config_message("%s\n\n%s" % [
 				_localization.get_text("msg_config_remove_failed"),
@@ -633,6 +645,8 @@ func _toggle_claude_code_mcp_config(detection: Dictionary) -> void:
 		return
 
 	var add_result = await _execute_client_cli_command(executable_path, _build_claude_code_add_arguments())
+	if _localization == null:
+		return
 	if not bool(add_result.get("success", false)):
 		_show_config_message("%s\n\n%s" % [
 			_localization.get_text("msg_client_action_failed") % client_name,
@@ -659,6 +673,8 @@ func _toggle_codex_mcp_config(detection: Dictionary) -> void:
 	var entry_status = str(detection.get("config_entry_status", {}).get("status", "missing_server"))
 	if entry_status == "present":
 		var remove_result = await _execute_client_cli_command(executable_path, PackedStringArray(["mcp", "remove", MCP_SERVER_KEY]))
+		if _localization == null:
+			return
 		if not bool(remove_result.get("success", false)):
 			_show_config_message("%s\n\n%s" % [
 				_localization.get_text("msg_config_remove_failed"),
@@ -672,6 +688,8 @@ func _toggle_codex_mcp_config(detection: Dictionary) -> void:
 
 	var transport = _build_client_transport_model(str(_state.settings.get("host", "127.0.0.1")), int(_state.settings.get("port", 3000)))
 	var add_result = await _execute_client_cli_command(executable_path, _build_codex_add_arguments(transport))
+	if _localization == null:
+		return
 	if not bool(add_result.get("success", false)):
 		_show_config_message("%s\n\n%s" % [
 			_localization.get_text("msg_client_action_failed") % client_name,
@@ -698,6 +716,8 @@ func _toggle_gemini_mcp_config(detection: Dictionary) -> void:
 	var entry_status = str(detection.get("config_entry_status", {}).get("status", "missing_server"))
 	if entry_status == "present":
 		var remove_result = await _execute_client_cli_command(executable_path, PackedStringArray(["mcp", "remove", MCP_SERVER_KEY]))
+		if _localization == null:
+			return
 		if not bool(remove_result.get("success", false)):
 			_show_config_message("%s\n\n%s" % [
 				_localization.get_text("msg_config_remove_failed"),
@@ -710,6 +730,8 @@ func _toggle_gemini_mcp_config(detection: Dictionary) -> void:
 		return
 
 	var add_result = await _execute_client_cli_command(executable_path, _build_gemini_add_arguments())
+	if _localization == null:
+		return
 	if not bool(add_result.get("success", false)):
 		_show_config_message("%s\n\n%s" % [
 			_localization.get_text("msg_client_action_failed") % client_name,
@@ -736,6 +758,8 @@ func _toggle_qwen_mcp_config(detection: Dictionary) -> void:
 	var entry_status = str(detection.get("config_entry_status", {}).get("status", "missing_server"))
 	if entry_status == "present":
 		var remove_result = await _execute_client_cli_command(executable_path, PackedStringArray(["mcp", "remove", MCP_SERVER_KEY]))
+		if _localization == null:
+			return
 		if not bool(remove_result.get("success", false)):
 			_show_config_message("%s\n\n%s" % [
 				_localization.get_text("msg_config_remove_failed"),
@@ -748,6 +772,8 @@ func _toggle_qwen_mcp_config(detection: Dictionary) -> void:
 		return
 
 	var add_result = await _execute_client_cli_command(executable_path, _build_qwen_add_arguments())
+	if _localization == null:
+		return
 	if not bool(add_result.get("success", false)):
 		_show_config_message("%s\n\n%s" % [
 			_localization.get_text("msg_client_action_failed") % client_name,
@@ -761,7 +787,13 @@ func _toggle_qwen_mcp_config(detection: Dictionary) -> void:
 
 
 func _launch_cursor_for_current_project(detection: Dictionary) -> void:
-	_launch_desktop_agent_for_current_project(_localization.get_text("config_client_cursor"), detection)
+	await _launch_desktop_agent_for_current_project(_localization.get_text("config_client_cursor"), detection)
+
+
+func _launch_desktop_client_async(executable_path: String, arguments: PackedStringArray, project_root: String) -> Dictionary:
+	if _config_service.has_method("launch_desktop_client_async"):
+		return await _config_service.launch_desktop_client_async(executable_path, arguments, project_root)
+	return _config_service.launch_desktop_client(executable_path, arguments, project_root)
 
 
 func _launch_desktop_agent(client_name: String, detection: Dictionary, arguments: PackedStringArray) -> void:
@@ -771,7 +803,9 @@ func _launch_desktop_agent(client_name: String, detection: Dictionary, arguments
 		return
 
 	var project_root = _get_current_project_root()
-	var result = _config_service.launch_desktop_client(executable_path, arguments, project_root)
+	var result: Dictionary = await _launch_desktop_client_async(executable_path, arguments, project_root)
+	if _localization == null:
+		return
 	if not bool(result.get("success", false)):
 		_show_config_message("%s\n\n%s" % [
 			_localization.get_text("msg_client_launch_failed") % client_name,
@@ -791,11 +825,13 @@ func _launch_desktop_agent_for_current_project(client_name: String, detection: D
 		return
 
 	var project_root = _get_current_project_root()
-	var result = _config_service.launch_desktop_client(
+	var result: Dictionary = await _launch_desktop_client_async(
 		executable_path,
 		PackedStringArray([project_root]),
 		project_root
 	)
+	if _localization == null:
+		return
 	if not bool(result.get("success", false)):
 		_show_config_message("%s\n\n%s" % [
 			_localization.get_text("msg_client_launch_failed") % client_name,

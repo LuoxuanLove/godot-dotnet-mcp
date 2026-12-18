@@ -30,7 +30,14 @@ func configure_default(runtime_context_provider: Callable = Callable()) -> void:
 
 
 func configure_runtime(context: Dictionary) -> void:
-	_runtime_context = context.duplicate(true)
+	# Initial registration carries loader metadata that periodic refreshes omit.
+	# Only changes to the execution context should cancel in-flight work.
+	var execution_context := context.duplicate()
+	for key in ["entry", "reason", "category"]:
+		execution_context.erase(key)
+	if _runtime_context == execution_context:
+		return
+	_runtime_context = execution_context.duplicate(true)
 	invalidate()
 
 
