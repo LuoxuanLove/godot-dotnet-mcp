@@ -6,18 +6,64 @@ extends RefCounted
 const PENDING := &"_godot_dotnet_mcp_pending_write"
 const SLICE_BYTES := 64 * 1024
 const STALL_TIMEOUT_MS := 30000
+const MAX_RETAINED_BYTES := 64 * 1024 * 1024
+
+# Weak entries let the socket own the payload even on abrupt server teardown.
+static var _writers: Dictionary = {}
+
+
+static func retained_bytes() -> int:
+	var total := 0
+	for id in _writers.keys():
+		var peer: StreamPeerTCP = _writers[id].get_ref()
+		if peer == null or not pending(peer):
+			_writers.erase(id)
+			continue
+		total += peer.get_meta(PENDING).bytes.size()
+	return total
+
+
+static func cancel(client: StreamPeerTCP) -> void:
+	_writers.erase(client.get_instance_id())
+	if pending(client):
+		client.remove_meta(PENDING)
+
+
+static func pending_http_writes() -> Array:
+	var writes := []
+	for entry in _writers.values():
+		var peer: StreamPeerTCP = entry.get_ref()
+		if peer != null and pending(peer) and peer.get_meta(PENDING).kind == "http":
+			writes.append(entry)
+	return writes
+
+
+static func still_pending(writes: Array) -> bool:
+	for entry in writes:
+		var peer: StreamPeerTCP = entry.get_ref()
+		if peer != null and is_same(_writers.get(peer.get_instance_id()), entry):
+			return true
+	return false
 
 
 static func pending(client: StreamPeerTCP) -> bool:
 	return client.has_meta(PENDING)
 
 
-static func send(client: StreamPeerTCP, bytes: PackedByteArray) -> bool:
+static func can_admit(byte_count: int) -> bool:
+	return byte_count <= MAX_RETAINED_BYTES - retained_bytes()
+
+
+static func send(client: StreamPeerTCP, bytes: PackedByteArray, kind: String) -> Error:
 	if pending(client):
-		return false
+		return ERR_BUSY
 	if bytes.is_empty():
-		return true
+		return OK
+	if not can_admit(bytes.size()):
+		return ERR_OUT_OF_MEMORY
+	_writers[client.get_instance_id()] = weakref(client)
 	client.set_meta(PENDING, {
+		"kind": kind,
 		"bytes": bytes,
 		"offset": 0,
 		"last_progress": Time.get_ticks_msec(),
@@ -34,25 +80,30 @@ static func close_after_write(client: StreamPeerTCP) -> void:
 		client.disconnect_from_host()
 
 
-static func flush(client: StreamPeerTCP) -> bool:
+static func flush(client: StreamPeerTCP) -> Error:
 	var state: Dictionary = client.get_meta(PENDING)
 	var bytes: PackedByteArray = state.bytes
 	var start: int = state.offset
-	var now := Time.get_ticks_msec()
-	if now - int(state.last_progress) >= STALL_TIMEOUT_MS:
-		client.remove_meta(PENDING)
-		return false
 	var end := mini(start + SLICE_BYTES, bytes.size())
 	var result := client.put_partial_data(bytes.slice(start, end))
-	if result[0] != OK:
-		client.remove_meta(PENDING)
-		return false
-	var written := int(result[1])
-	if written > 0:
-		state.offset = start + written
-		state.last_progress = now
-	if state.offset == bytes.size():
-		client.remove_meta(PENDING)
+	return _record_progress(client, result[0], int(result[1]))
+
+
+static func _record_progress(client: StreamPeerTCP, error: Error, written: int) -> Error:
+	var state: Dictionary = client.get_meta(PENDING)
+	var now := Time.get_ticks_msec()
+	if error != OK:
+		cancel(client)
+		return error
+	if written == 0:
+		if now - int(state.last_progress) >= STALL_TIMEOUT_MS:
+			cancel(client)
+			return ERR_TIMEOUT
+		return OK
+	state.offset += written
+	state.last_progress = now
+	if state.offset == state.bytes.size():
+		cancel(client)
 		if state.close_after:
 			client.disconnect_from_host()
-	return true
+	return OK

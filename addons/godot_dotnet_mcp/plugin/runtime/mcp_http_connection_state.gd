@@ -2,6 +2,8 @@
 extends RefCounted
 class_name MCPHttpConnectionState
 
+const WriteBuffer = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_write_buffer.gd")
+
 var _clients: Array[StreamPeerTCP] = []
 var _pending_data: Dictionary = {}
 var _processing_clients: Dictionary = {}
@@ -184,7 +186,13 @@ func mark_sse_heartbeat(client: StreamPeerTCP) -> void:
 	_client_states[client] = state
 
 
+func mark_response_sent(client: StreamPeerTCP) -> void:
+	if _client_states.has(client):
+		_client_states[client]["last_seen_at_unix"] = _now_unix()
+
+
 func remove_client(client: StreamPeerTCP) -> void:
+	WriteBuffer.cancel(client)
 	_archive_client_session(client)
 	_clients.erase(client)
 	_pending_data.erase(client)
@@ -206,6 +214,7 @@ func disconnect_sse_session(session_id: String) -> int:
 		if str(state.get("sse_session_id", "")) != normalized_session:
 			continue
 		if client != null:
+			WriteBuffer.cancel(client)
 			_archive_client_session(client)
 			client.disconnect_from_host()
 		_clients.erase(client)
@@ -219,6 +228,7 @@ func disconnect_sse_session(session_id: String) -> int:
 func disconnect_all_clients() -> void:
 	for client in _clients:
 		if client != null:
+			WriteBuffer.cancel(client)
 			_archive_client_session(client)
 			client.disconnect_from_host()
 	_clients.clear()

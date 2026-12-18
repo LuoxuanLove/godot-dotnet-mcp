@@ -7,6 +7,8 @@ const ConfigTabActionServiceScript = preload("res://addons/godot_dotnet_mcp/plug
 const UserToolWatchServiceScript = preload("res://addons/godot_dotnet_mcp/plugin/runtime/user_tool_watch_service.gd")
 
 const REENABLE_DEFER_SECONDS := 0.05
+const ACK_DRAIN_TIMEOUT_MS := 2000
+const WriteBuffer = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_write_buffer.gd")
 
 
 func schedule_plugin_reenable(context: Dictionary) -> bool:
@@ -38,8 +40,18 @@ func schedule_plugin_reenable_deferred(context: Dictionary) -> bool:
 	var timer = tree.create_timer(REENABLE_DEFER_SECONDS)
 	var callback: Callable = context.get("complete_plugin_reenable_schedule", Callable())
 	if callback.is_valid():
-		timer.timeout.connect(callback, CONNECT_ONE_SHOT)
+		timer.timeout.connect(_finish_after_responses.bind(tree, callback), CONNECT_ONE_SHOT)
 	return true
+
+
+func _finish_after_responses(tree, callback: Callable) -> void:
+	# Snapshot only finite responses already in flight. Later requests cannot delay reload.
+	var writes := WriteBuffer.pending_http_writes()
+	var deadline := Time.get_ticks_msec() + ACK_DRAIN_TIMEOUT_MS
+	while WriteBuffer.still_pending(writes) and Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+	if callback.is_valid():
+		callback.call()
 
 
 func create_reload_coordinator(context: Dictionary):

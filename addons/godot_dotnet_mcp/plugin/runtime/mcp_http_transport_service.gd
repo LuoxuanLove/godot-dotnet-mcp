@@ -129,10 +129,21 @@ func _process_client(client: StreamPeerTCP) -> bool:
 
 	if status == StreamPeerTCP.STATUS_CONNECTED:
 		if WriteBuffer.pending(client):
-			if not WriteBuffer.flush(client):
-				_log("Closing client after a stalled or failed HTTP write", "warning")
+			var packet: Dictionary = client.get_meta(WriteBuffer.PENDING)
+			var error := WriteBuffer.flush(client)
+			if error != OK:
+				_log("Closing client after socket write failed: %s (%d)" % [error_string(error), error], "warning")
 				client.disconnect_from_host()
 				return true
+			if not WriteBuffer.pending(client):
+				match packet.kind:
+					"http":
+						_connection_state.mark_response_sent(client)
+					"heartbeat":
+						_connection_state.mark_sse_heartbeat(client)
+					"open", "events":
+						if packet.has("next_index"):
+							_connection_state.mark_sse_events_sent(client, packet.next_index)
 			return client.get_status() != StreamPeerTCP.STATUS_CONNECTED
 		if _connection_state.is_processing(client):
 			return false
@@ -278,6 +289,7 @@ func _process_http_request_async(client: StreamPeerTCP) -> void:
 			if stream_mode == "sse" or WriteBuffer.pending(client):
 				_connection_state.clear_processing(client)
 				return
+			_connection_state.mark_response_sent(client)
 		_connection_state.clear_processing(client)
 
 		drained_count += 1
@@ -317,7 +329,11 @@ func _open_sse_stream(client: StreamPeerTCP, response: Dictionary) -> bool:
 	stream_response.erase("_sse_next_event_index")
 	var write_ok := bool(_write_sse_stream_open.call(client, stream_response))
 	if write_ok and _connection_state != null and _connection_state.has_method("mark_sse_streaming"):
-		_connection_state.mark_sse_streaming(client, session_id, next_event_index)
+		if WriteBuffer.pending(client):
+			client.get_meta(WriteBuffer.PENDING)["next_index"] = next_event_index
+			_connection_state.mark_sse_streaming(client, session_id, 0)
+		else:
+			_connection_state.mark_sse_streaming(client, session_id, next_event_index)
 		_connection_state.set_pending_data(client, "")
 	return write_ok
 
@@ -325,8 +341,11 @@ func _open_sse_stream(client: StreamPeerTCP, response: Dictionary) -> bool:
 func _process_sse_streaming_client(client: StreamPeerTCP) -> bool:
 	if client.get_available_bytes() > 0:
 		var byte_count := mini(client.get_available_bytes(), MAX_READ_BYTES_PER_CLIENT_FRAME)
-		client.get_data(byte_count)
-		_log_sse_inbound_bytes(byte_count)
+		var discarded := client.get_partial_data(byte_count)
+		if discarded[0] != OK:
+			client.disconnect_from_host()
+			return true
+		_log_sse_inbound_bytes(discarded[1].size())
 	if _drain_sse_events(client):
 		return true
 	if WriteBuffer.pending(client) or not _write_sse_heartbeat.is_valid():
@@ -342,7 +361,7 @@ func _process_sse_streaming_client(client: StreamPeerTCP) -> bool:
 		_log("Closing SSE stream after heartbeat write failure", "warning")
 		client.disconnect_from_host()
 		return true
-	if _connection_state != null and _connection_state.has_method("mark_sse_heartbeat"):
+	if not WriteBuffer.pending(client) and _connection_state != null and _connection_state.has_method("mark_sse_heartbeat"):
 		_connection_state.mark_sse_heartbeat(client)
 	return false
 
@@ -383,6 +402,10 @@ func _drain_sse_events(client: StreamPeerTCP) -> bool:
 	var events: Array = []
 	var next_batch_index := next_event_index
 	if event_batch is Dictionary:
+		if int(event_batch.get("start_index", next_event_index)) != next_event_index:
+			_log("Closing SSE stream because its cursor is outside the replay window", "warning")
+			client.disconnect_from_host()
+			return true
 		var batch_events = (event_batch as Dictionary).get("events", [])
 		if batch_events is Array:
 			events = batch_events
@@ -398,7 +421,9 @@ func _drain_sse_events(client: StreamPeerTCP) -> bool:
 		_log("Closing SSE stream after queued event write failure", "warning")
 		client.disconnect_from_host()
 		return true
-	if _connection_state.has_method("mark_sse_events_sent"):
+	if WriteBuffer.pending(client):
+		client.get_meta(WriteBuffer.PENDING)["next_index"] = next_batch_index
+	elif _connection_state.has_method("mark_sse_events_sent"):
 		_connection_state.mark_sse_events_sent(client, next_batch_index)
 	return false
 

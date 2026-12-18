@@ -180,7 +180,7 @@ func send_http_response(client: StreamPeerTCP, data: Dictionary, no_body: bool =
 	var packet := headers.to_utf8_buffer()
 	packet.append_array(body_bytes)
 	_log_message("HTTP response: status=%d, size=%d bytes" % [status_code, body_bytes.size()], "debug")
-	return WriteBuffer.send(client, packet)
+	return _send_packet(client, packet, "http")
 
 
 func send_sse_stream_open(client: StreamPeerTCP, stream_data: Dictionary) -> bool:
@@ -200,17 +200,24 @@ func send_sse_stream_open(client: StreamPeerTCP, stream_data: Dictionary) -> boo
 	headers += "\r\n"
 	var packet := headers.to_utf8_buffer()
 	packet.append_array(initial_body.to_utf8_buffer())
-	return WriteBuffer.send(client, packet)
+	return _send_packet(client, packet, "open")
 
 
 func send_sse_heartbeat(client: StreamPeerTCP) -> bool:
-	return WriteBuffer.send(client, SSE_HEARTBEAT_COMMENT.to_utf8_buffer())
+	return _send_packet(client, SSE_HEARTBEAT_COMMENT.to_utf8_buffer(), "heartbeat")
 
 
 func send_sse_events(client: StreamPeerTCP, event_body: String) -> bool:
 	if event_body.strip_edges().is_empty():
 		return true
-	return WriteBuffer.send(client, event_body.to_utf8_buffer())
+	return _send_packet(client, event_body.to_utf8_buffer(), "events")
+
+
+func _send_packet(client: StreamPeerTCP, packet: PackedByteArray, kind: String) -> bool:
+	var error := WriteBuffer.send(client, packet, kind)
+	if error != OK:
+		_log_message("Socket write failed: %s (%d)" % [error_string(error), error], "warning")
+	return error == OK
 
 
 func sanitize_for_json(value):

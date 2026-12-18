@@ -1038,11 +1038,22 @@ func _run_partial_response_contract(tree: SceneTree) -> Dictionary:
 	transport.process_frame(server, true, 0.016)
 	if not WriteBuffer.pending(peer) or paths != ["/large"]:
 		return _failure("A large response must yield before routing the next request.")
+	var remaining := WriteBuffer.MAX_RETAINED_BYTES - WriteBuffer.retained_bytes()
+	if remaining == WriteBuffer.MAX_RETAINED_BYTES or not WriteBuffer.can_admit(remaining) or WriteBuffer.can_admit(remaining + 1):
+		return _failure("Output admission must reserve the entire packet before sending its prefix.")
+	var reload_service = preload("res://addons/godot_dotnet_mcp/plugin/plugin_config_reload_wiring_service.gd").new()
+	var completed := []
+	reload_service.call("_finish_after_responses", tree, func(): completed.append(true))
+	state._client_states[peer].last_seen_at_unix = int(Time.get_unix_time_from_system()) - 60
 	var received := PackedByteArray()
 	for _i in range(120):
 		await tree.process_frame
+		if WriteBuffer.pending(peer) and not completed.is_empty():
+			return _failure("Reload must wait for the in-flight HTTP acknowledgement.")
 		transport.configure(state, decoder, context)
 		transport.process_frame(server, true, 0.016)
+		if not WriteBuffer.pending(peer) and state.get_last_seen_at_unix(peer) < int(Time.get_unix_time_from_system()) - 5:
+			return _failure("The keep-alive idle window must restart after the final write.")
 		reader.poll()
 		var available := reader.get_available_bytes()
 		if available > 0:
@@ -1052,13 +1063,56 @@ func _run_partial_response_contract(tree: SceneTree) -> Dictionary:
 	var text := received.get_string_from_utf8()
 	if paths != ["/large", "/next"] or not text.contains("\r\n\r\n" + payload + "HTTP/1.1 ") or not text.ends_with("\r\n\r\ndone"):
 		return _failure("Sliced UTF-8 responses must preserve every byte and pipeline order.")
-	if not responses.send_sse_events(peer, payload) or not WriteBuffer.pending(peer):
-		return _failure("Large SSE batches must also yield.")
+	await tree.process_frame
+	if completed.size() != 1 or WriteBuffer.retained_bytes() != 0:
+		return _failure("Response completion must release capacity and schedule exactly one reload.")
+	var queue = HttpSseEventQueueScript.new()
+	queue.append_event("slow", "message", payload)
+	context.write_sse_events = Callable(responses, "send_sse_events")
+	context.get_sse_events_since_index = Callable(queue, "events_since_index_with_cursor")
+	transport.configure(state, decoder, context)
+	state.mark_sse_streaming(peer, "slow")
+	transport.process_frame(server, true, 0.016)
+	if not WriteBuffer.pending(peer) or state.get_sse_next_event_index(peer) != 0:
+		return _failure("A pending SSE batch must not advance the delivered cursor.")
 	var pending: Dictionary = peer.get_meta(WriteBuffer.PENDING)
 	pending.last_progress = Time.get_ticks_msec() - WriteBuffer.STALL_TIMEOUT_MS
+	var previous_offset := int(pending.offset)
+	await tree.process_frame
 	transport.process_frame(server, true, 0.016)
-	if state.has_client(peer) or WriteBuffer.pending(peer):
-		return _failure("An expired write must release its buffer and disconnect the stalled peer.")
+	if not state.has_client(peer) or int(pending.offset) <= previous_offset:
+		return _failure("A writable socket must resume after a long editor pause.")
+	for _i in range(80):
+		reader.poll()
+		if reader.get_available_bytes() > 0:
+			reader.get_partial_data(reader.get_available_bytes())
+		await tree.process_frame
+		transport.process_frame(server, true, 0.016)
+		if not WriteBuffer.pending(peer):
+			break
+	if state.get_sse_next_event_index(peer) != 1 or WriteBuffer.retained_bytes() != 0:
+		return _failure("Only the final write may commit the delivered SSE cursor.")
+	queue.append_event("slow", "message", payload)
+	transport.process_frame(server, true, 0.016)
+	if not WriteBuffer.pending(peer):
+		return _failure("Expected another pending event before simulating a stall.")
+	pending = peer.get_meta(WriteBuffer.PENDING)
+	pending.last_progress = Time.get_ticks_msec() - WriteBuffer.STALL_TIMEOUT_MS
+	if WriteBuffer._record_progress(peer, OK, 0) != ERR_TIMEOUT or WriteBuffer.retained_bytes() != 0 or state.get_sse_next_event_index(peer) != 1:
+		return _failure("A timed-out write must free capacity without reporting delivery.")
+	if not responses.send_sse_events(peer, payload):
+		return _failure("Capacity must be reusable after a failed write.")
+	state.remove_client(peer)
+	if WriteBuffer.retained_bytes() != 0 or WriteBuffer.pending(peer):
+		return _failure("Removing a peer must release its pending output.")
+	state.add_client(peer)
+	state.mark_sse_streaming(peer, "slow", 1)
+	for _i in range(33):
+		queue.append_event("slow", "message", "more")
+	transport.process_frame(server, true, 0.016)
+	if state.has_client(peer):
+		return _failure("A live stream that falls behind retention must disconnect instead of skipping events.")
+	state.disconnect_all_clients()
 	reader.disconnect_from_host()
 	server.stop()
 	transport.dispose()
