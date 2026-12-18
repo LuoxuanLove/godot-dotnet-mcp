@@ -129,7 +129,12 @@ func _flush_pending_write(client: StreamPeerTCP) -> Error:
 
 
 func _process_client(client: StreamPeerTCP) -> bool:
-	client.poll()
+	var pending_size: int = _connection_state.get_pending_byte_size(client)
+	var deferred_input := pending_size > 0 and int(_incomplete_request_sizes.get(client, -1)) != pending_size
+	# Polling a peer that has shut down its write half can close both directions.
+	# Complete already accepted work before asking for more input.
+	if not WriteBuffer.pending(client) and not deferred_input and not _connection_state.is_processing(client):
+		client.poll()
 	var status = client.get_status()
 
 	if status == StreamPeerTCP.STATUS_CONNECTED:
@@ -154,9 +159,8 @@ func _process_client(client: StreamPeerTCP) -> bool:
 			return false
 		if _connection_state.has_method("is_sse_streaming") and bool(_connection_state.is_sse_streaming(client)):
 			return _process_sse_streaming_client(client)
-		var pending_size: int = _connection_state.get_pending_byte_size(client)
 		# Unexamined bytes may already hold a complete pipeline deferred by the frame cap.
-		if pending_size > 0 and int(_incomplete_request_sizes.get(client, -1)) != pending_size:
+		if deferred_input:
 			_process_http_request_async(client)
 			return false
 		var capacity := _max_pending_request_bytes - pending_size
