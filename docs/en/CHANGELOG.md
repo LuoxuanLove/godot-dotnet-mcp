@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Bounded HTTP connection admission, receive slices, header and chunk sizes, and request draining across frames. Idle incomplete requests are parsed again only after new bytes arrive.
 - Fixed failed initial domain reloads retaining rejected runtime instances.
 - Removed startup GitHub update-list and comparison requests, made each explicit list refresh cover both stable release/tag and development branch-commit endpoint families, and suppressed repeated unauthenticated retries while a known rate limit remains exhausted.
 - Removed the Settings update-details disclosure, kept actionable diagnostics in the wrapping primary status, and constrained refresh metadata with ellipsis plus a full-text tooltip so long failures and audit text cannot overflow the Dock.

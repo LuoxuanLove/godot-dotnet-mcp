@@ -30,6 +30,17 @@ var _queued_sse_events: Array[Dictionary] = []
 var _queued_sse_next_index := 0
 var _routed_bodies: Array[String] = []
 var _record_routed_body_content := true
+var _synchronous_route_frames: Array[int] = []
+
+
+class CountingDecoder:
+	extends "res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_request_decoder.gd"
+
+	var decode_calls := 0
+
+	func decode_pending_request_bytes(data: PackedByteArray) -> Dictionary:
+		decode_calls += 1
+		return super.decode_pending_request_bytes(data)
 
 
 func run_case(tree: SceneTree) -> Dictionary:
@@ -222,6 +233,9 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var max_length_check: Dictionary = await _run_max_content_length_contract(tree)
 	if not bool(max_length_check.get("success", false)):
 		return max_length_check
+	var frame_budget_check := await _run_frame_budget_contract(tree)
+	if not bool(frame_budget_check.get("success", false)):
+		return frame_budget_check
 
 	return {
 		"name": "http_transport_service_contracts",
@@ -1052,6 +1066,94 @@ func _run_max_content_length_contract(tree: SceneTree) -> Dictionary:
 		return _failure("Maximum HTTP Content-Length should be recorded as one routed request.")
 	client.disconnect_from_host()
 	return {"success": true, "error": ""}
+
+
+func _run_frame_budget_contract(tree: SceneTree) -> Dictionary:
+	var state = HttpConnectionStateScript.new()
+	var decoder := CountingDecoder.new()
+	var transport = HttpTransportServiceScript.new()
+	var context = HttpTransportContextScript.new()
+	context.route_request_async = Callable(self, "_route_synchronous_request")
+	context.write_http_response = Callable(self, "_write_response")
+	transport.configure(state, decoder, context)
+	var client := StreamPeerTCP.new()
+	state.add_client(client)
+	state.set_pending_data(client, "GET /mcp HTTP/1.1\r\nContent-Length: 4\r\n\r\nab")
+	transport.call("_process_http_request_async", client)
+	if decoder.decode_calls != 1:
+		return _failure("Partial request setup should decode once.")
+	# The connected path skips unchanged incomplete buffers before dispatch.
+	if int(transport.get("_incomplete_request_sizes").get(client, -1)) != state.get_pending_byte_size(client):
+		return _failure("Incomplete requests must retain their parsed byte size until more input arrives.")
+	var frame := "GET /mcp HTTP/1.1\r\nContent-Length: 0\r\n\r\n"
+	state.set_pending_data(client, frame.repeat(33))
+	_synchronous_route_frames.clear()
+	transport.call("_process_http_request_async", client)
+	if _synchronous_route_frames.size() != 16:
+		return _failure("A synchronous HTTP pipeline must stop after the per-frame request budget.")
+	transport.call("_process_http_request_async", client)
+	if _synchronous_route_frames.size() != 16:
+		return _failure("Repeated drains in the same frame must share the request budget.")
+	await tree.process_frame
+	if _synchronous_route_frames.size() != 16:
+		return _failure("Draining must not reschedule itself repeatedly within one idle cycle.")
+	transport.call("_process_http_request_async", client)
+	await tree.process_frame
+	transport.call("_process_http_request_async", client)
+	if _synchronous_route_frames.size() != 33 or _synchronous_route_frames[0] == _synchronous_route_frames[16]:
+		return _failure("Pipelined requests must complete across distinct frames without losing requests.")
+	state.disconnect_all_clients()
+	transport.dispose()
+	var tcp_server := TCPServer.new()
+	var port := _pick_free_port(26460)
+	if port < 0 or tcp_server.listen(port, "127.0.0.1") != OK:
+		return _failure("Could not start the partial HTTP request contract server.")
+	state = HttpConnectionStateScript.new()
+	decoder = CountingDecoder.new()
+	transport = HttpTransportServiceScript.new()
+	transport.configure(state, decoder, context)
+	client = StreamPeerTCP.new()
+	client.connect_to_host("127.0.0.1", port)
+	for _index in range(40):
+		client.poll()
+		transport.process_frame(tcp_server, true, 0.016)
+		if client.get_status() == StreamPeerTCP.STATUS_CONNECTED and state.get_connection_count() == 1:
+			break
+		await tree.process_frame
+	if state.get_connection_count() != 1:
+		return _failure("Partial HTTP request contract client must connect.")
+	client.put_data("POST /mcp HTTP/1.1\r\nContent-Length: 4\r\n\r\n{".to_utf8_buffer())
+	for _index in range(40):
+		transport.process_frame(tcp_server, true, 0.016)
+		if decoder.decode_calls > 0:
+			break
+		await tree.process_frame
+	if decoder.decode_calls != 1:
+		return _failure("The received partial HTTP body must decode once.")
+	for _index in range(6):
+		transport.process_frame(tcp_server, true, 0.016)
+		await tree.process_frame
+	if decoder.decode_calls != 1:
+		return _failure("An idle partial HTTP request must not be decoded again without new bytes.")
+	var routed_before := _synchronous_route_frames.size()
+	client.put_data("}  ".to_utf8_buffer())
+	for _index in range(40):
+		transport.process_frame(tcp_server, true, 0.016)
+		if _synchronous_route_frames.size() > routed_before:
+			break
+		await tree.process_frame
+	if _synchronous_route_frames.size() != routed_before + 1 or decoder.decode_calls != 2:
+		return _failure("New bytes must resume decoding and route the completed request exactly once.")
+	client.disconnect_from_host()
+	state.disconnect_all_clients()
+	tcp_server.stop()
+	transport.dispose()
+	return {"success": true, "error": ""}
+
+
+func _route_synchronous_request(_method: String, _path: String, _body: String, _headers: Dictionary) -> Dictionary:
+	_synchronous_route_frames.append(Engine.get_process_frames())
+	return {"result": {}}
 
 
 func _route_request_async(method: String, path: String, body: String, headers: Dictionary) -> Dictionary:
