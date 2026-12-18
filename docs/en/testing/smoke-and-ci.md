@@ -67,7 +67,7 @@ Current coverage:
 3. `version-policy`: checks public version metadata through trusted `dev`-side workflows and scripts, and blocks non-`release/*` branches from bumping plugin versions too early
 4. `dotnet-build`: runs a fast build of the plugin Roslyn library, the harness runner, and the fixture, and also runs refactor guardrails
 5. `lint-workflows`: runs `actionlint` on `.github/workflows/**`
-6. `validate-plugin-harness`: downloads Godot 4.6 and runs the plugin-harness required subset, based on `$RequiredCases` in `scripts/test_plugin_side_roslyn.ps1`. Normal headless cases run in a batch, while a few isolated headless cases and the editor probe case run separately
+6. `validate-plugin-harness`: downloads Godot 4.6 and runs the plugin-harness required subset, based on `$RequiredCases` in `scripts/test_plugin_side_roslyn.ps1`. Normal headless cases run in batches of up to 45, while a few isolated headless cases and the editor probes run separately
 7. `publish-release`: manual one-click release entry, which only uses GitHub Actions `Use workflow from` with `dev` as the source, defaults to `dry_run=true`, and validates version, release notes, build, and harness. A recent successful dry-run record for the same version and commit can skip repeated build and harness checks during the real run
 8. `publish-plugin`: validates pushed `v*` tags or manual release checks by confirming the tag version, `dev` reachability, release-note source files, build, harness, and rendered release-note artifact; it does not create the formal GitHub Release
 9. `draft-release-notes`: after `dev` moves forward, creates or refreshes the `next` draft release with the same rendering script so it acts as a preview of the next formal release body
