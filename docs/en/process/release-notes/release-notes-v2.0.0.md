@@ -56,6 +56,8 @@ Clean install validation now checks both sides of that contract: exported addon 
 
 ### 🛠️ Tooling, Catalogs, and Compatibility
 
+- Fixed failed initial domain reloads retaining rejected runtime instances.
+
 - Editor screen switching now checks dock visibility on Godot 4.8 and reports an unknown current screen when several main docks are visible.
 
 `tools/list` now returns a flat callable tool list with input schema, output schema, annotations, and JSON Schema 2020-12 metadata. Tree/group presentation data moves to catalog resources and shared Dock presentation snapshots.

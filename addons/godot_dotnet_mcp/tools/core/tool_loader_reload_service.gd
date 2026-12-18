@@ -111,9 +111,13 @@ func _finalize_successful_reload(category: String, context: Dictionary, reload_s
 
 
 func _restore_previous_state(category: String, old_runtime: Dictionary, definitions_before: Array, runtime_by_category: Dictionary, definitions_by_category: Dictionary) -> void:
-	if not old_runtime.is_empty():
+	if old_runtime.is_empty():
+		runtime_by_category.erase(category)
+	else:
 		runtime_by_category[category] = old_runtime.duplicate(true)
-	if not definitions_before.is_empty():
+	if definitions_before.is_empty():
+		definitions_by_category.erase(category)
+	else:
 		definitions_by_category[category] = definitions_before.duplicate(true)
 
 
