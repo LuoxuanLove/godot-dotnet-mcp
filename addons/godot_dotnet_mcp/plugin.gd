@@ -3052,6 +3052,7 @@ func _request_plugin_lifecycle_reload(source: String = "unknown") -> Dictionary:
 		"deferred": true,
 		"data": {
 			"mode": "plugin_lifecycle_reload",
+			"reload_acknowledgement": "ack_" + acknowledgement_id,
 			"source": source,
 			"request_id": str(lifecycle_reload.get("last_request_id", "")),
 			"state": "scheduled",

@@ -40,7 +40,7 @@ static func expect_reload(request_id: String) -> void:
 static func identify_response(client: StreamPeerTCP, body: String) -> void:
 	if _reload_id.is_empty() or _acknowledgement != null or not pending(client):
 		return
-	if body.contains(_reload_id) and body.contains("plugin_lifecycle_reload"):
+	if body.contains("ack_" + _reload_id):
 		_acknowledgement = _writers.get(client.get_instance_id())
 
 

@@ -1022,7 +1022,7 @@ func _run_partial_response_contract(tree: SceneTree) -> Dictionary:
 	var transport = HttpTransportServiceScript.new()
 	var responses = ResponseService.new()
 	var context = HttpTransportContextScript.new()
-	var payload := "plugin_lifecycle_reload reload_123 " + "音乐".repeat(60000)
+	var payload := "plugin_lifecycle_reload ack_reload_123 " + "音乐".repeat(60000)
 	var paths: Array[String] = []
 	context.route_request_async = func(_method, path, _body, _headers):
 		paths.append(path)
