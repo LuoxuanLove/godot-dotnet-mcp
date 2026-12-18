@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Made version selection highlight the whole row and set that exact ref/commit as the comparison target without switching versions or making a network request.
 - Unified the Dock Resources and Prompts tabs around a single Tools-style tree, removing separate Catalog/Diagnostics view toggles while keeping protocol metadata in the selected-entry detail pane.
 - Matched the Dock Resources and Prompts catalog spacing, tree chrome, and row actions to the Tools tab by moving copy, preview, clear, and copy-preview actions into the tree context menu.
+- Added Godot 4.8 smoke checks for editor script loading and .NET 10 scene execution.
 
 ### Fixed
 
