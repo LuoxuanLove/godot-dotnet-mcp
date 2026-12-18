@@ -527,8 +527,32 @@ class FakeSelection:
 		return _nodes
 
 
+class FakeDockWindow:
+	extends RefCounted
+
+	var focused := false
+	var requested := false
+
+	func has_focus() -> bool:
+		return focused
+
+	func grab_focus() -> void:
+		requested = true
+
+
 class FakeScreenDock:
 	extends RefCounted
+
+	var title := "Timeline"
+	var default_slot := 0
+	var window = null
+	var parent = null
+
+	func get_parent():
+		return parent
+
+	func get_window():
+		return window
 
 	var visible := false
 	var ignore_activation := false
@@ -548,6 +572,19 @@ class FakeDockInterface:
 
 	func get_dock_by_name(label: String):
 		return docks.get(label)
+
+
+class FakeFloatingInterface:
+	extends FakeDockInterface
+
+	func get_base_control():
+		return self
+
+	func get_window():
+		return null
+
+	func find_children(_pattern, _type, _recursive, _owned):
+		return [docks.Timeline] if docks.has("Timeline") else []
 
 
 class FakeMainScreenDockInterface:
@@ -704,6 +741,25 @@ func run_case(tree: SceneTree) -> Dictionary:
 	if split.data.current_screen != "" or split.data.current_screen_source != "unavailable":
 		return _failure("Split docks cannot identify a single current screen from visibility.")
 	var main_screen_interface := FakeMainScreenDockInterface.new()
+	var floating := FakeFloatingInterface.new()
+	var window := FakeDockWindow.new()
+	floating.docks.Script.window = window
+	floating.docks.Script.visible = true
+	executor.configure_context({"editor_interface": floating})
+	var unfocused: Dictionary = executor.execute("status", request)
+	if not window.requested or unfocused.data.switch_verified or unfocused.success:
+		return _failure("A visible floating window must acquire focus before reporting success.")
+	window.focused = true
+	var focused_result: Dictionary = executor.execute("status", request)
+	if not focused_result.data.switch_verified or focused_result.data.verification_source != "dock_window_focus":
+		return _failure("Floating dock verification should read window focus.")
+	var group := RefCounted.new()
+	floating.docks["2D"].parent = group
+	floating.docks["Timeline"] = FakeScreenDock.new()
+	floating.docks.Timeline.parent = group
+	var custom: Dictionary = executor.execute("status", {"action": "set_main_screen", "screen": "timeline"})
+	if not custom.success or not custom.data.switch_verified or not custom.data.available.has("Timeline"):
+		return _failure("Registered main screen plugins must be discoverable and activatable.")
 	main_screen_interface.docks["2D"].ignore_activation = true
 	executor.configure_context({"editor_interface": main_screen_interface})
 	var main_switch: Dictionary = executor.execute("status", {"action": "set_main_screen", "screen": "2d"})
