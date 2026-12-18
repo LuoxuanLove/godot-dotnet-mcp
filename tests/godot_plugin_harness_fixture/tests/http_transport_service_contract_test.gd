@@ -35,6 +35,13 @@ var _record_routed_body_content := true
 var _synchronous_route_frames: Array[int] = []
 
 
+class StalledTransport:
+	extends "res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_transport_service.gd"
+
+	func _flush_pending_write(client: StreamPeerTCP) -> Error:
+		return WriteBuffer._record_progress(client, OK, 0)
+
+
 class CountingDecoder:
 	extends "res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_request_decoder.gd"
 
@@ -1039,7 +1046,7 @@ func _run_partial_response_contract(tree: SceneTree) -> Dictionary:
 	if not WriteBuffer.pending(peer) or paths != ["/large"]:
 		return _failure("A large response must yield before routing the next request.")
 	var remaining := WriteBuffer.MAX_RETAINED_BYTES - WriteBuffer.retained_bytes()
-	if remaining == WriteBuffer.MAX_RETAINED_BYTES or not WriteBuffer.can_admit(remaining) or WriteBuffer.can_admit(remaining + 1):
+	if remaining == WriteBuffer.MAX_RETAINED_BYTES or not WriteBuffer.can_admit(WriteBuffer.MAX_PACKET_BYTES) or WriteBuffer.can_admit(WriteBuffer.MAX_PACKET_BYTES + 1):
 		return _failure("Output admission must reserve the entire packet before sending its prefix.")
 	var reload_service = preload("res://addons/godot_dotnet_mcp/plugin/plugin_config_reload_wiring_service.gd").new()
 	var completed := []
@@ -1068,6 +1075,7 @@ func _run_partial_response_contract(tree: SceneTree) -> Dictionary:
 		return _failure("Response completion must release capacity and schedule exactly one reload.")
 	var queue = HttpSseEventQueueScript.new()
 	queue.append_event("slow", "message", payload)
+	queue.append_event("slow", "message", payload)
 	context.write_sse_events = Callable(responses, "send_sse_events")
 	context.get_sse_events_since_index = Callable(queue, "events_since_index_with_cursor")
 	transport.configure(state, decoder, context)
@@ -1092,16 +1100,11 @@ func _run_partial_response_contract(tree: SceneTree) -> Dictionary:
 			break
 	if state.get_sse_next_event_index(peer) != 1 or WriteBuffer.retained_bytes() != 0:
 		return _failure("Only the final write may commit the delivered SSE cursor.")
-	queue.append_event("slow", "message", payload)
 	transport.process_frame(server, true, 0.016)
 	if not WriteBuffer.pending(peer):
 		return _failure("Expected another pending event before simulating a stall.")
 	pending = peer.get_meta(WriteBuffer.PENDING)
 	pending.last_progress = Time.get_ticks_msec() - WriteBuffer.STALL_TIMEOUT_MS
-	if WriteBuffer._record_progress(peer, OK, 0) != ERR_TIMEOUT or WriteBuffer.retained_bytes() != 0 or state.get_sse_next_event_index(peer) != 1:
-		return _failure("A timed-out write must free capacity without reporting delivery.")
-	if not responses.send_sse_events(peer, payload):
-		return _failure("Capacity must be reusable after a failed write.")
 	state.remove_client(peer)
 	if WriteBuffer.retained_bytes() != 0 or WriteBuffer.pending(peer):
 		return _failure("Removing a peer must release its pending output.")
@@ -1112,6 +1115,29 @@ func _run_partial_response_contract(tree: SceneTree) -> Dictionary:
 	transport.process_frame(server, true, 0.016)
 	if state.has_client(peer):
 		return _failure("A live stream that falls behind retention must disconnect instead of skipping events.")
+	var stalled := StalledTransport.new()
+	stalled.configure(state, decoder, context)
+	reader = StreamPeerTCP.new()
+	reader.connect_to_host("127.0.0.1", port)
+	for _i in range(40):
+		await tree.process_frame
+		reader.poll()
+		stalled.process_frame(server, true, 0.016)
+		if state.get_connection_count() == 1:
+			break
+	if state.get_connection_count() != 1:
+		return _failure("Could not connect stalled SSE reader.")
+	peer = state.get_clients_snapshot()[0]
+	state.mark_sse_streaming(peer, "stall")
+	queue.append_event("stall", "message", payload)
+	stalled.process_frame(server, true, 0.016)
+	if not WriteBuffer.pending(peer):
+		return _failure("Expected a buffered SSE packet before timeout.")
+	peer.get_meta(WriteBuffer.PENDING)["last_progress"] = Time.get_ticks_msec() - WriteBuffer.STALL_TIMEOUT_MS
+	stalled.process_frame(server, true, 0.016)
+	if state.has_client(peer) or WriteBuffer.retained_bytes() != 0 or peer.get_status() == StreamPeerTCP.STATUS_CONNECTED:
+		return _failure("A zero-progress write after timeout must disconnect the peer and release capacity.")
+	stalled.dispose()
 	state.disconnect_all_clients()
 	reader.disconnect_from_host()
 	server.stop()
@@ -1319,7 +1345,7 @@ func _run_frame_budget_contract(tree: SceneTree) -> Dictionary:
 	context.write_sse_heartbeat = func(_peer): return false
 	context.route_request_async = func(_method, _path, _body, _headers): return {"_terminate_mcp_session_id": "closing"}
 	transport.configure(state, decoder, context)
-	for start in [0, 1]:
+	for start in [0, 1, 2]:
 		var stream := StreamPeerTCP.new()
 		stream.connect_to_host("127.0.0.1", port)
 		for _index in range(40):
@@ -1332,12 +1358,20 @@ func _run_frame_budget_contract(tree: SceneTree) -> Dictionary:
 			return _failure("Expected a second connection for concurrent SSE teardown.")
 		var stream_peer = state.get_clients_snapshot()[1]
 		state.mark_sse_streaming(stream_peer, "closing")
+		if start == 2:
+			var responses = ResponseService.new()
+			if not responses.send_sse_events(stream_peer, "x".repeat(150000)) or not WriteBuffer.pending(stream_peer):
+				return _failure("Expected in-flight output before DELETE.")
+			context.write_http_response = func(_peer, _data, _no_body): return false
+			transport.configure(state, decoder, context)
 		state.set_pending_data(peers[1], "DELETE /mcp HTTP/1.1\r\n\r\n")
 		transport.set("_first_client_index", start)
 		var before_disconnect := _disconnected_count
 		var before_archive: int = state._recent_client_sessions.size()
 		await tree.process_frame
 		transport.process_frame(tcp_server, true, 0.016)
+		if WriteBuffer.pending(stream_peer):
+			return _failure("Session termination must release pending output even if the acknowledgement fails.")
 		if _disconnected_count != before_disconnect + 1 or state._recent_client_sessions.size() != before_archive + 1:
 			return _failure("Concurrent stream failure and DELETE must archive and signal exactly once in either order.")
 		stream.disconnect_from_host()

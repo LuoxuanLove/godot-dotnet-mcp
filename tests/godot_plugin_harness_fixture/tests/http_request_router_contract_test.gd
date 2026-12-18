@@ -133,6 +133,16 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	context.handle_editor_lifecycle_post_request = Callable(callbacks, "handle_editor_lifecycle_post_request")
 	context.build_cors_response = Callable(callbacks, "build_cors_response")
 	router.configure(context)
+	var replay_queue = router.get("_sse_event_queue")
+	var cursor: Dictionary = replay_queue.append_event("large-replay", "message", "seed")
+	replay_queue.append_event("large-replay", "message", "字".repeat(60000))
+	replay_queue.append_event("large-replay", "message", "文".repeat(60000))
+	var opening: Dictionary = router._build_mcp_sse_stream_response({"mcp-session-id": "large-replay", "last-event-id": cursor.id})
+	if opening._sse_next_event_index != 2 or not opening._raw_body.contains("字") or opening._raw_body.contains("文"):
+		return _failure("Reconnect must send only the complete events within the UTF-8 delivery budget.")
+	var remaining_events: Array = replay_queue.events_since_index("large-replay", opening._sse_next_event_index)
+	if remaining_events.size() != 1 or not remaining_events[0].data.contains("文"):
+		return _failure("Remaining replay events must continue at the first unsent cursor.")
 	router.set_allowed_cors_origins(["http://localhost:5173"])
 	router.set_allowed_hosts(["10.0.0.8"])
 

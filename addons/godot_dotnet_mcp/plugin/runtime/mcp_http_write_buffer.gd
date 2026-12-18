@@ -7,6 +7,7 @@ const PENDING := &"_godot_dotnet_mcp_pending_write"
 const SLICE_BYTES := 64 * 1024
 const STALL_TIMEOUT_MS := 30000
 const MAX_RETAINED_BYTES := 64 * 1024 * 1024
+const MAX_PACKET_BYTES := 32 * 1024 * 1024
 
 # Weak entries let the socket own the payload even on abrupt server teardown.
 static var _writers: Dictionary = {}
@@ -42,7 +43,9 @@ static func still_pending(writes: Array) -> bool:
 	for entry in writes:
 		var peer: StreamPeerTCP = entry.get_ref()
 		if peer != null and is_same(_writers.get(peer.get_instance_id()), entry):
-			return true
+			var state: Dictionary = peer.get_meta(PENDING)
+			if Time.get_ticks_msec() - int(state.last_progress) < STALL_TIMEOUT_MS:
+				return true
 	return false
 
 
@@ -51,7 +54,7 @@ static func pending(client: StreamPeerTCP) -> bool:
 
 
 static func can_admit(byte_count: int) -> bool:
-	return byte_count <= MAX_RETAINED_BYTES - retained_bytes()
+	return byte_count <= MAX_PACKET_BYTES and byte_count <= MAX_RETAINED_BYTES - retained_bytes()
 
 
 static func send(client: StreamPeerTCP, bytes: PackedByteArray, kind: String) -> Error:

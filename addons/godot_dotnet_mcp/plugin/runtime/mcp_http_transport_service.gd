@@ -2,6 +2,7 @@
 extends RefCounted
 
 const WriteBuffer = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_write_buffer.gd")
+const EventQueue = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_sse_event_queue.gd")
 
 var _connection_state = null
 var _request_decoder = null
@@ -123,6 +124,10 @@ func _accept_new_connections(tcp_server: TCPServer) -> void:
 			_emit_client_connected.call()
 
 
+func _flush_pending_write(client: StreamPeerTCP) -> Error:
+	return WriteBuffer.flush(client)
+
+
 func _process_client(client: StreamPeerTCP) -> bool:
 	client.poll()
 	var status = client.get_status()
@@ -130,7 +135,7 @@ func _process_client(client: StreamPeerTCP) -> bool:
 	if status == StreamPeerTCP.STATUS_CONNECTED:
 		if WriteBuffer.pending(client):
 			var packet: Dictionary = client.get_meta(WriteBuffer.PENDING)
-			var error := WriteBuffer.flush(client)
+			var error := _flush_pending_write(client)
 			if error != OK:
 				_log("Closing client after socket write failed: %s (%d)" % [error_string(error), error], "warning")
 				client.disconnect_from_host()
@@ -271,6 +276,10 @@ func _process_http_request_async(client: StreamPeerTCP) -> void:
 
 		if _connection_state == null:
 			return
+		if not terminate_mcp_session_id.is_empty():
+			_disconnect_mcp_sse_session(terminate_mcp_session_id)
+			if _connection_state == null:
+				return
 		if _connection_state.has_client(client) and client.get_status() == StreamPeerTCP.STATUS_CONNECTED:
 			var write_ok := false
 			if stream_mode == "sse":
@@ -282,10 +291,6 @@ func _process_http_request_async(client: StreamPeerTCP) -> void:
 				client.disconnect_from_host()
 				_connection_state.clear_processing(client)
 				return
-			if not terminate_mcp_session_id.is_empty():
-				_disconnect_mcp_sse_session(client, terminate_mcp_session_id)
-				if _connection_state == null or not _connection_state.has_client(client):
-					return
 			if stream_mode == "sse" or WriteBuffer.pending(client):
 				_connection_state.clear_processing(client)
 				return
@@ -374,7 +379,7 @@ func _log_sse_inbound_bytes(byte_count: int) -> void:
 	_log("Discarded %d inbound byte(s) from a server-to-client SSE stream." % byte_count, "debug")
 
 
-func _disconnect_mcp_sse_session(request_client: StreamPeerTCP, session_id: String) -> void:
+func _disconnect_mcp_sse_session(session_id: String) -> void:
 	if _connection_state == null or not _connection_state.has_method("disconnect_sse_session"):
 		return
 	var disconnected_count := int(_connection_state.disconnect_sse_session(session_id))
@@ -383,8 +388,6 @@ func _disconnect_mcp_sse_session(request_client: StreamPeerTCP, session_id: Stri
 		if _emit_client_disconnected.is_valid():
 			for _i in range(disconnected_count):
 				_emit_client_disconnected.call()
-	if _connection_state != null and _connection_state.has_client(request_client):
-		_connection_state.clear_processing(request_client)
 
 
 func _drain_sse_events(client: StreamPeerTCP) -> bool:
@@ -415,8 +418,10 @@ func _drain_sse_events(client: StreamPeerTCP) -> bool:
 		next_batch_index = next_event_index + events.size()
 	if events.is_empty():
 		return false
-	var body := _format_sse_events(events)
-	var write_ok := bool(_write_sse_events.call(client, body))
+	var prefix := EventQueue.format_prefix(events)
+	if int(prefix.count) < events.size():
+		next_batch_index = next_event_index + int(prefix.count)
+	var write_ok := bool(_write_sse_events.call(client, prefix.body))
 	if not write_ok:
 		_log("Closing SSE stream after queued event write failure", "warning")
 		client.disconnect_from_host()
@@ -426,26 +431,6 @@ func _drain_sse_events(client: StreamPeerTCP) -> bool:
 	elif _connection_state.has_method("mark_sse_events_sent"):
 		_connection_state.mark_sse_events_sent(client, next_batch_index)
 	return false
-
-
-func _format_sse_events(events: Array) -> String:
-	var body := ""
-	for event in events:
-		if not (event is Dictionary):
-			continue
-		body += "id: %s\nretry: %d\nevent: %s\ndata: %s\n\n" % [
-			str((event as Dictionary).get("id", "")),
-			int((event as Dictionary).get("retry", 1000)),
-			str((event as Dictionary).get("event", "message")),
-			_format_sse_event_data((event as Dictionary).get("data", {}))
-		]
-	return body
-
-
-func _format_sse_event_data(data: Variant) -> String:
-	if data is String:
-		return str(data)
-	return JSON.stringify(data)
 
 
 func _log_pending_request_wait(decoded_request: Dictionary, pending_byte_size: int) -> void:

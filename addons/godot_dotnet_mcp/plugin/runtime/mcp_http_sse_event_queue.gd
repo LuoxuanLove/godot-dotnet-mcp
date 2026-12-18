@@ -4,6 +4,7 @@ class_name MCPHttpSseEventQueue
 
 const SSE_RETRY_MS := 1000
 const MAX_EVENTS_PER_SESSION := 32
+const DELIVERY_BYTES := 256 * 1024
 const MAX_SESSIONS := 64
 
 var _event_logs: Dictionary = {}
@@ -172,20 +173,35 @@ func resume_status(session_id: String, last_event_id: String) -> Dictionary:
 
 
 func format_events(events: Array) -> String:
+	return format_prefix(events, 0).body
+
+
+static func format_prefix(events: Array, budget: int = DELIVERY_BYTES) -> Dictionary:
 	var body := ""
+	var size := 0
+	var count := 0
 	for event in events:
 		if not (event is Dictionary):
+			count += 1
 			continue
-		body += "id: %s\nretry: %d\nevent: %s\ndata: %s\n\n" % [
+		var frame := "id: %s\nretry: %d\nevent: %s\ndata: %s\n\n" % [
 			str((event as Dictionary).get("id", "")),
 			int((event as Dictionary).get("retry", SSE_RETRY_MS)),
 			str((event as Dictionary).get("event", "message")),
 			_format_event_data((event as Dictionary).get("data", {}))
 		]
-	return body
+		# Preserve event boundaries. A single larger event can use several socket slices.
+		size += frame.to_utf8_buffer().size()
+		if budget > 0 and size > budget and not body.is_empty():
+			break
+		body += frame
+		count += 1
+		if budget > 0 and size >= budget:
+			break
+	return {"body": body, "count": count}
 
 
-func _format_event_data(data: Variant) -> String:
+static func _format_event_data(data: Variant) -> String:
 	if data is String:
 		return str(data)
 	return JSON.stringify(data)
