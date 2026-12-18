@@ -358,6 +358,8 @@ func _ensure_session(args: Dictionary) -> Dictionary:
 			if peer.get_status() == StreamPeerTCP.STATUS_CONNECTED:
 				return {"success": true, "session": session}
 		_close_session(session_id)
+		if args.get("action") in ["disconnect", "terminate"]:
+			return _session_state_error(session_id, "connected", tr("DAP session is no longer connected"))
 	var connection := await _connect(args)
 	if not bool(connection.get("success", false)):
 		return connection
@@ -465,6 +467,7 @@ func _read_messages(session: Dictionary, timeout_ms: int, request_seq: int = -1,
 			if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 				# Complete buffered frames have already drained. Drop an incomplete EOF tail.
 				buffer = PackedByteArray()
+				_close_session(session.id)
 				break
 			var available := peer.get_available_bytes()
 			if available == 0:
@@ -479,6 +482,7 @@ func _read_messages(session: Dictionary, timeout_ms: int, request_seq: int = -1,
 				_close_session(session.id)
 				return _error(tr("DAP read failed"), {"error_type": "dap_unavailable", "code": packet[0]})
 			buffer.append_array(packet[1])
+		var had_buffered_input := drain_pending
 		var before := buffer.size()
 		var drain_result := _drain_frames(buffer, messages, session.id, collected, MAX_POLL_BYTES - poll_bytes)
 		if not drain_result.success:
@@ -495,7 +499,15 @@ func _read_messages(session: Dictionary, timeout_ms: int, request_seq: int = -1,
 			break
 		if request_seq >= 0 and not _find_response(messages, request_seq).is_empty():
 			break
+		if had_buffered_input and before == buffer.size() and not drain_pending:
+			# An incomplete frame has used no socket budget yet. Read this tick
+			# even when the caller requested a sub-frame polling timeout.
+			continue
 		await _wait_frame()
+	if buffer.is_empty() and collected is Array:
+		peer.poll()
+		if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+			_close_session(session.id)
 	session["buffer"] = buffer
 	session["messages"] = messages
 	var result := _success({})

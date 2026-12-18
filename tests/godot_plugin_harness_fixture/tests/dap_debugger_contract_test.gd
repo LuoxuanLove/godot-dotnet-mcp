@@ -279,7 +279,8 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var final_output: Dictionary = await dap_executor.execute_async("debugger", {
 		"action": "output", "session_id": "closed", "host": "127.0.0.1", "port": 26600, "timeout_ms": 100
 	})
-	dap_executor._close_session("closed")
+	if not dap_executor._get_session("closed").is_empty():
+		return _failure("The final output poll must retire a closed adapter session.")
 	if final_output.get("data", {}).get("outputs", []) != [{"output": "tail"}]:
 		return _failure("An output poll must recover a complete buffered tail after the adapter closes.")
 	var dap_tools: Array[Dictionary] = dap_executor.get_tools()
@@ -664,6 +665,22 @@ func run_case(tree: SceneTree) -> Dictionary:
 		return _failure("DAP output should keep collecting output events until timeout.")
 	if str((output_lines[0] as Dictionary).get("output", "")).find("contract output one") == -1 or str((output_lines[1] as Dictionary).get("output", "")).find("contract output two") == -1:
 		return _failure("DAP output should preserve all output event payloads.")
+	var long_line := "x".repeat(90000)
+	var event_body := JSON.stringify({"type": "event", "event": "output", "body": {"output": long_line}})
+	var event_bytes := ("Content-Length: %d\r\n\r\n" % event_body.length() + event_body).to_utf8_buffer()
+	var existing_session: Dictionary = dap_executor._get_session(dap_executor._session_id({}))
+	existing_session.buffer = event_bytes.slice(0, 65536)
+	output_server._send_raw_frame(event_bytes.slice(65536))
+	var resumed: Array = []
+	for _attempt in range(8):
+		var poll: Dictionary = await dap_executor.execute_async("debugger", {
+			"action": "output", "host": "127.0.0.1", "port": output_port, "timeout_ms": 1
+		})
+		resumed = poll.get("data", {}).get("outputs", [])
+		if not resumed.is_empty():
+			break
+	if resumed.size() != 1 or resumed[0].output != long_line:
+		return _failure("A short output poll must read the tail of an incomplete frame.")
 	var repeated_output_result: Dictionary = await dap_executor.execute_async("debugger", {
 		"action": "output",
 		"host": "127.0.0.1",
