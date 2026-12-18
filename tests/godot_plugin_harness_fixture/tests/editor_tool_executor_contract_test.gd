@@ -344,6 +344,7 @@ class FakeUiControl:
 	var focused := false
 	var button_pressed := false
 	var _ui_class := "Control"
+	var rect_read_count := 0
 	var _parent_ref: WeakRef = null
 	var _children: Array = []
 	var _rect := Rect2(0, 0, 100, 24)
@@ -381,6 +382,7 @@ class FakeUiControl:
 		return visible
 
 	func get_global_rect() -> Rect2:
+		rect_read_count += 1
 		return _rect
 
 	func get_ui_class() -> String:
@@ -1094,6 +1096,7 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var input_only_button_path := str(input_only_button.get_path())
 	var viewport_texture = editor_interface.get_base_control().get_viewport().get_texture()
 	var image_reads_before: int = viewport_texture.get_image_call_count
+	var rejected_rect_reads: int = refresh_button.rect_read_count
 	viewport_texture.image_available = false
 	var list_controls_result: Dictionary = executor.execute("ui_control", {
 		"action": "list_visible",
@@ -1104,6 +1107,12 @@ func run_case(tree: SceneTree) -> Dictionary:
 		return _failure("Editor ui_control list_visible failed through the split service path.")
 	if int(list_controls_result.get("data", {}).get("count", 0)) < 1:
 		return _failure("Editor ui_control list_visible should return at least one visible LineEdit.")
+	if refresh_button.rect_read_count != rejected_rect_reads:
+		return _failure("Class filtering must reject controls before reading geometry or coordinate metadata.")
+	var nonmatching_rect_reads: int = search_field.rect_read_count
+	var no_match_result: Dictionary = executor.execute("ui_control", {"action": "list_visible", "text_query": "unmatched-control-query", "include_hidden": true})
+	if int(no_match_result.get("data", {}).get("count", -1)) != 0 or search_field.rect_read_count != nonmatching_rect_reads:
+		return _failure("Text filtering must preserve empty results without describing nonmatching controls.")
 
 	var get_control_result: Dictionary = executor.execute("ui_control", {
 		"action": "get_control",
