@@ -15,6 +15,10 @@ The goals of the plugin-side test system are:
 
 ---
 
+## Godot 4.8 / .NET 10
+
+Run `./scripts/test_godot48_smoke.ps1 -GodotPath <console-exe>` with Godot 4.8 .NET and a stable .NET 10 SDK. Two isolated projects under `tmp/` verify MCP entry script loading in the headless editor and .NET 10 execution in a C# scene. The runtime fixture selects its SDK through its own `global.json`.
+
 ## Current File Layout
 
 ```text

@@ -18,6 +18,26 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  godot48-managed-editor:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run Godot 4.8 managed editor smoke
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'godot48.zip'
+          $destination = Join-Path $env:RUNNER_TEMP 'godot48'
+          curl.exe --fail --location --retry 3 --max-time 240 --output $archive 'https://downloads.godotengine.org/?version=4.8&flavor=stable&slug=mono_win64.zip&platform=windows.64'
+          if ($LASTEXITCODE -ne 0) { throw 'Godot 4.8 download failed.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $destination
+          $engine = Get-ChildItem -LiteralPath $destination -Recurse -File -Filter 'Godot_v4.8-stable_mono_win64_console.exe'
+          .\scripts\test_godot48_smoke.ps1 -GodotPath $engine.FullName
+
   validate-plugin-harness:
     runs-on: windows-2025
     timeout-minutes: 90

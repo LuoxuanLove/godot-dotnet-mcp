@@ -1,0 +1,8 @@
+config_version=5
+
+[application]
+config/name="MCP Entry Smoke"
+config/features=PackedStringArray("4.8")
+
+[editor_plugins]
+enabled=PackedStringArray("res://addons/smoke/plugin.cfg")
