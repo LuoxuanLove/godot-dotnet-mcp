@@ -1169,6 +1169,60 @@ func _run_frame_budget_contract(tree: SceneTree) -> Dictionary:
 	for peer in peers:
 		if state.get_pending_byte_size(peer) >= frame.length() * 48:
 			return _failure("Both saturated clients must make progress within two frames.")
+	context.max_pending_request_bytes = 1024
+	transport.configure(state, decoder, context)
+	state.set_pending_data(peers[0], "")
+	state.set_pending_data(peers[1], frame.repeat(16))
+	second.put_data(frame.repeat(16).to_utf8_buffer())
+	var before_batches := _write_count
+	for _index in range(40):
+		await tree.process_frame
+		transport.process_frame(tcp_server, true, 0.016)
+		if _write_count == before_batches + 32:
+			break
+	if _write_count != before_batches + 32 or state.get_connection_count() != 2:
+		return _failure("A deferred batch must drain before reading a second batch beyond buffer capacity.")
+
+	await tree.process_frame
+	state.set_pending_data(peers[0], "POST /mcp HTTP/1.1\r\nContent-Length: -1\r\n\r\n")
+	state.set_pending_data(peers[1], frame.repeat(16))
+	var before_mixed := _write_count
+	transport.call("_process_http_request_async", peers[0])
+	transport.call("_process_http_request_async", peers[1])
+	if _write_count != before_mixed + 16 or state.get_pending_byte_size(peers[1]) != frame.length():
+		return _failure("A terminal framing error must consume one shared request slot.")
+	state._client_states[peers[1]]["last_seen_at_unix"] = int(Time.get_unix_time_from_system()) - 60
+	await tree.process_frame
+	transport.process_frame(tcp_server, true, 0.016)
+	if _write_count != before_mixed + 17 or not state.has_client(peers[1]):
+		return _failure("An aged request deferred by the frame cap must run before idle expiry.")
+
+	context.emit_client_disconnected = Callable(self, "_on_disconnected")
+	context.write_sse_heartbeat = func(_peer): return false
+	context.route_request_async = func(_method, _path, _body, _headers): return {"_terminate_mcp_session_id": "closing"}
+	transport.configure(state, decoder, context)
+	for start in [0, 1]:
+		var stream := StreamPeerTCP.new()
+		stream.connect_to_host("127.0.0.1", port)
+		for _index in range(40):
+			await tree.process_frame
+			stream.poll()
+			transport.process_frame(tcp_server, true, 0.016)
+			if state.get_connection_count() == 2:
+				break
+		if state.get_connection_count() != 2:
+			return _failure("Expected a second connection for concurrent SSE teardown.")
+		var stream_peer = state.get_clients_snapshot()[1]
+		state.mark_sse_streaming(stream_peer, "closing")
+		state.set_pending_data(peers[1], "DELETE /mcp HTTP/1.1\r\n\r\n")
+		transport.set("_first_client_index", start)
+		var before_disconnect := _disconnected_count
+		var before_archive: int = state._recent_client_sessions.size()
+		await tree.process_frame
+		transport.process_frame(tcp_server, true, 0.016)
+		if _disconnected_count != before_disconnect + 1 or state._recent_client_sessions.size() != before_archive + 1:
+			return _failure("Concurrent stream failure and DELETE must archive and signal exactly once in either order.")
+		stream.disconnect_from_host()
 	second.disconnect_from_host()
 	client.disconnect_from_host()
 	state.disconnect_all_clients()

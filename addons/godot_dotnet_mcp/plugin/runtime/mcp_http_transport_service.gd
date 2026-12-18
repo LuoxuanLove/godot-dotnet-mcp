@@ -94,6 +94,8 @@ func process_frame(tcp_server: TCPServer, running: bool, delta: float) -> void:
 
 	for client in clients_to_remove:
 		_incomplete_request_sizes.erase(client)
+		if _connection_state == null or not _connection_state.has_client(client):
+			continue
 		_connection_state.remove_client(client)
 		_log("Client disconnected", "info")
 		if _emit_client_disconnected.is_valid():
@@ -128,33 +130,34 @@ func _process_client(client: StreamPeerTCP) -> bool:
 			return false
 		if _connection_state.has_method("is_sse_streaming") and bool(_connection_state.is_sse_streaming(client)):
 			return _process_sse_streaming_client(client)
-		var available = client.get_available_bytes()
-		var received_bytes_this_frame := false
-		if available > 0:
-			var data = client.get_data(mini(available, MAX_READ_BYTES_PER_CLIENT_FRAME))
-			if data[0] != OK:
-				_log("Error receiving data: %s" % data[0], "warning")
-				return false
-			var incoming_bytes: PackedByteArray = data[1]
-			received_bytes_this_frame = not incoming_bytes.is_empty()
-			var pending_byte_size: int = _connection_state.append_pending_bytes(client, incoming_bytes)
-			if pending_byte_size > _max_pending_request_bytes:
-				if _try_handle_pending_framing_error(client, _connection_state.get_pending_bytes(client)):
-					return true
-				_log("Closing client with oversized pending HTTP request buffer: %d bytes" % pending_byte_size, "warning")
-				if _connection_state.has_method("record_rejected_request"):
-					_connection_state.record_rejected_request()
-				client.disconnect_from_host()
-				return true
-			_log("Received %d bytes, total pending: %d bytes" % [incoming_bytes.size(), pending_byte_size], "debug")
-		if not received_bytes_this_frame and _should_disconnect_idle_http_client(client):
-			_log("Closing idle HTTP client after %d seconds without activity" % _http_idle_connection_timeout_seconds, "debug")
-			client.disconnect_from_host()
-			return true
 		var pending_size: int = _connection_state.get_pending_byte_size(client)
+		# Unexamined bytes may already hold a complete pipeline deferred by the frame cap.
 		if pending_size > 0 and int(_incomplete_request_sizes.get(client, -1)) != pending_size:
 			_process_http_request_async(client)
 			return false
+		var capacity := _max_pending_request_bytes - pending_size
+		if capacity <= 0:
+			_log("Closing client with incomplete HTTP request at buffer capacity", "warning")
+			if _connection_state.has_method("record_rejected_request"):
+				_connection_state.record_rejected_request()
+			client.disconnect_from_host()
+			return true
+		var available := client.get_available_bytes()
+		if available > 0:
+			var data := client.get_partial_data(mini(available, mini(capacity, MAX_READ_BYTES_PER_CLIENT_FRAME)))
+			if data[0] != OK:
+				_log("Error receiving data: %s" % data[0], "warning")
+				return true
+			var incoming_bytes: PackedByteArray = data[1]
+			if not incoming_bytes.is_empty():
+				pending_size = _connection_state.append_pending_bytes(client, incoming_bytes)
+				_log("Received %d bytes, total pending: %d bytes" % [incoming_bytes.size(), pending_size], "debug")
+				_process_http_request_async(client)
+				return false
+		if _should_disconnect_idle_http_client(client):
+			_log("Closing idle HTTP client after %d seconds without activity" % _http_idle_connection_timeout_seconds, "debug")
+			client.disconnect_from_host()
+			return true
 		return false
 
 	if status == StreamPeerTCP.STATUS_ERROR or status == StreamPeerTCP.STATUS_NONE:
@@ -174,18 +177,6 @@ func _should_disconnect_idle_http_client(client: StreamPeerTCP) -> bool:
 		return false
 	var now := int(Time.get_unix_time_from_system())
 	return now - last_seen_at_unix >= _http_idle_connection_timeout_seconds
-
-
-func _try_handle_pending_framing_error(client: StreamPeerTCP, pending_data: PackedByteArray) -> bool:
-	if _request_decoder == null:
-		return false
-	var decoded_request: Dictionary = _request_decoder.decode_pending_request_bytes(pending_data)
-	if not bool(decoded_request.get("ready", false)):
-		return false
-	if not bool(decoded_request.get("framing_error", false)):
-		return false
-	_handle_framing_error(client, decoded_request)
-	return true
 
 
 func _process_http_request_async(client: StreamPeerTCP) -> void:
@@ -211,12 +202,12 @@ func _process_http_request_async(client: StreamPeerTCP) -> void:
 			_log_pending_request_wait(decoded_request, data.size())
 			return
 		_incomplete_request_sizes.erase(client)
+		_requests_this_frame += 1
 		if bool(decoded_request.get("framing_error", false)):
 			_handle_framing_error(client, decoded_request)
 			return
 
 		var headers: Dictionary = decoded_request.get("headers", {})
-		_requests_this_frame += 1
 		var remaining_bytes: PackedByteArray = decoded_request.get("remaining_bytes", PackedByteArray())
 		_connection_state.set_pending_bytes(client, remaining_bytes)
 		if headers.is_empty():
