@@ -1,0 +1,31 @@
+docs/en/testing/smoke-and-ci.md
+  s_8f17038b33b01e::t_58c8674aa8f8b6 70
+docs/en/testing/plugin-headless-testing.md
+  s_8f17038b33b01e::t_58c8674aa8f8b6 195
+docs/zh-CN/测试/冒烟测试与持续集成.md
+  s_8f17038b33b01e::t_58c8674aa8f8b6 151
+docs/ja/テスト/プラグインヘッドレステスト.md
+  s_8f17038b33b01e::t_a1f7e04bf4be53 214
+  s_8f17038b33b01e::t_58c8674aa8f8b6 203
+docs/ko/테스트/플러그인-헤드리스-테스트.md
+  s_8f17038b33b01e::t_58c8674aa8f8b6 195
+docs/zh-CN/测试/插件无头测试.md
+  s_8f17038b33b01e::t_58c8674aa8f8b6 201
+  s_8f17038b33b01e::t_a1f7e04bf4be53 212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "69a4c5a2a40c189422445b677205728f59d2fad6",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
