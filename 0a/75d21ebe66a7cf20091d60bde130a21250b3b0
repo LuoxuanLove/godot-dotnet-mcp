@@ -1,0 +1,86 @@
+addons/godot_dotnet_mcp/tools/system/impl_project.gd
+  s_8f17038b33b01e::t_38c307929d380e 1138-1139
+  s_8f17038b33b01e::t_42cfa673e9ef0f 268-272,2281,2307,2309-2312,2350
+  s_8f17038b33b01e::t_4bc2c691b47a8b 1210,1472,2153,2181,2266
+addons/godot_dotnet_mcp/plugin/runtime/system_tree_catalog.gd
+  s_8f17038b33b01e::t_42cfa673e9ef0f 10,17,47
+addons/godot_dotnet_mcp/plugin/config/client_config_service.gd
+  s_8f17038b33b01e::t_16533893b6469b 648-653
+  s_8f17038b33b01e::t_f0ef955aad1480 517-518,600-607,641-644
+  s_8f17038b33b01e::t_3c9623902553cc 6,11-16,502-503,519-521,523-524,526-527,564
+  s_8f17038b33b01e::t_a18722269450a6 620-627,629-633
+addons/godot_dotnet_mcp/plugin.gd
+  s_8f17038b33b01e::t_38c307929d380e 266-267
+tests/godot_plugin_harness_fixture/tests/system_atomic_bridge_runtime_contract_test.gd
+  s_8f17038b33b01e::t_55ba60a24be2b8 62
+  s_8f17038b33b01e::t_fb486638f73498 37-39
+docs/zh-CN/流程/发布说明/发布说明-v2.0.0.md
+  s_8f17038b33b01e::t_e3e6693b60a86f 53-54
+addons/godot_dotnet_mcp/plugin/runtime/async_process_runner.gd
+  s_8f17038b33b01e::t_24d9dab885b756 1-7,9-17,20-41,43-54,62-73,75-83,102-121
+  s_8f17038b33b01e::t_37925b7868f7db 8,18,55-61,74,92-98
+  s_8f17038b33b01e::t_f0ef955aad1480 19,84-91,99-101
+  s_8f17038b33b01e::t_736f5bd52153d7 42
+addons/godot_dotnet_mcp/plugin/config/config_tab_action_service.gd
+  s_8f17038b33b01e::t_33ac33827be303 69-70,195-196,226-227,340-341,371-372,634-635,648-649,676-677,691-692,719-720,733-734,761-762,775-776,807-808,833-834
+  s_8f17038b33b01e::t_8161956c643592 793-796
+  s_8f17038b33b01e::t_b08881041b65de 790,806,828
+  s_8f17038b33b01e::t_cfde1c019e69ba 791-792
+addons/godot_dotnet_mcp/plugin/runtime/async_process_runner.gd.uid
+  s_8f17038b33b01e::t_2ca5b4086a8a24 1
+docs/ja/変更履歴.md
+  s_8f17038b33b01e::t_e3e6693b60a86f 11
+docs/en/process/release-notes/release-notes-v2.0.0.md
+  s_8f17038b33b01e::t_e3e6693b60a86f 53-54
+tests/godot_plugin_harness_fixture/tests/system_project_executor_contract_test.gd
+  s_8f17038b33b01e::t_736f5bd52153d7 94-95
+  s_8f17038b33b01e::t_37925b7868f7db 31-38,1082-1089
+tests/godot_plugin_harness_fixture/tests/debug_tool_executor_contract_test.gd
+  s_8f17038b33b01e::t_736f5bd52153d7 5,14,90,94-98,150-189
+  s_8f17038b33b01e::t_f0ef955aad1480 84
+  s_8f17038b33b01e::t_d6d3e7c0767931 91-93
+  s_8f17038b33b01e::t_2dd7fd13702c9d 190-191
+docs/ja/プロセス/リリースノート/リリースノート-v2.0.0.md
+  s_8f17038b33b01e::t_e3e6693b60a86f 53-54
+docs/ko/변경-로그.md
+  s_8f17038b33b01e::t_e3e6693b60a86f 11
+tests/godot_plugin_harness_fixture/tests/client_config_service_contract_test.gd
+  s_8f17038b33b01e::t_f0ef955aad1480 10-13
+  s_8f17038b33b01e::t_ddd0f403ee14df 25,31-34
+docs/zh-CN/变更日志.md
+  s_8f17038b33b01e::t_e3e6693b60a86f 12
+addons/godot_dotnet_mcp/tools/system/atomic_bridge_runtime.gd
+  s_8f17038b33b01e::t_55ba60a24be2b8 39
+  s_8f17038b33b01e::t_fb486638f73498 33-38,40
+docs/en/CHANGELOG.md
+  s_8f17038b33b01e::t_e3e6693b60a86f 11
+addons/godot_dotnet_mcp/tools/debug/executor.gd
+  s_8f17038b33b01e::t_37925b7868f7db 578
+  s_8f17038b33b01e::t_bc38156d1eda42 684
+  s_8f17038b33b01e::t_1dbe3e6423dec9 15,348,569-574,582,600,609,615,617-623,625-644,653,661
+  s_8f17038b33b01e::t_42cfa673e9ef0f 16-18,321,323-325,351,579-581,588-590
+  s_8f17038b33b01e::t_38c307929d380e 144,148,159
+  s_8f17038b33b01e::t_736f5bd52153d7 322,326-327,692
+  s_8f17038b33b01e::t_24d9dab885b756 12-14,320,328,341-347,349-350,560,669-670,693
+  s_8f17038b33b01e::t_39f7723df84160 683,694
+  s_8f17038b33b01e::t_d6d3e7c0767931 708,718
+  s_8f17038b33b01e::t_7647e7e3801d23 352
+docs/ko/프로세스/릴리스-노트/릴리스-노트-v2.0.0.md
+  s_8f17038b33b01e::t_e3e6693b60a86f 53-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0a75d21ebe66a7cf20091d60bde130a21250b3b0",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
