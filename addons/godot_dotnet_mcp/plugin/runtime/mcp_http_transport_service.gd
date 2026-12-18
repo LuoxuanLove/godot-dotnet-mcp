@@ -17,11 +17,18 @@ var _max_pending_request_bytes := DEFAULT_MAX_PENDING_REQUEST_BYTES
 var _sse_heartbeat_interval_seconds := DEFAULT_SSE_HEARTBEAT_INTERVAL_SECONDS
 var _http_idle_connection_timeout_seconds := DEFAULT_HTTP_IDLE_CONNECTION_TIMEOUT_SECONDS
 var _last_sse_inbound_log_at_unix := 0
+var _incomplete_request_sizes: Dictionary = {}
+var _request_budget_frame := -1
+var _requests_this_frame := 0
+var _first_client_index := 0
 
 const MAX_REQUESTS_PER_DRAIN := 16
 const MAX_ACCEPTS_PER_FRAME := 8
-const MAX_REQUEST_HEADER_BYTES := 64 * 1024
-const DEFAULT_MAX_PENDING_REQUEST_BYTES := (1024 * 1024) + MAX_REQUEST_HEADER_BYTES
+const MAX_CLIENTS := 32
+const MAX_READ_BYTES_PER_CLIENT_FRAME := 64 * 1024
+const Decoder = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_request_decoder.gd")
+# Allow a full body plus headers, chunk framing, trailers and a pipelined read.
+const DEFAULT_MAX_PENDING_REQUEST_BYTES := Decoder.MAX_CONTENT_LENGTH + 2 * Decoder.MAX_HEADER_BYTES + Decoder.MAX_CHUNK_FRAMING_BYTES + MAX_READ_BYTES_PER_CLIENT_FRAME
 const DEFAULT_SSE_HEARTBEAT_INTERVAL_SECONDS := 15
 const DEFAULT_HTTP_IDLE_CONNECTION_TIMEOUT_SECONDS := 30
 const ENV_SSE_HEARTBEAT_INTERVAL_SECONDS := "GODOT_DOTNET_MCP_SSE_HEARTBEAT_INTERVAL_SECONDS"
@@ -30,12 +37,15 @@ const SSE_INBOUND_LOG_THROTTLE_SECONDS := 5
 
 
 func configure(connection_state, request_decoder, context = null) -> void:
+	if _connection_state != connection_state or _request_decoder != request_decoder:
+		_incomplete_request_sizes.clear()
+		_first_client_index = 0
+		_last_sse_inbound_log_at_unix = 0
 	_connection_state = connection_state
 	_request_decoder = request_decoder
 	_max_pending_request_bytes = DEFAULT_MAX_PENDING_REQUEST_BYTES
 	_sse_heartbeat_interval_seconds = _read_positive_int_environment(ENV_SSE_HEARTBEAT_INTERVAL_SECONDS, DEFAULT_SSE_HEARTBEAT_INTERVAL_SECONDS)
 	_http_idle_connection_timeout_seconds = _read_positive_int_environment(ENV_HTTP_IDLE_CONNECTION_TIMEOUT_SECONDS, DEFAULT_HTTP_IDLE_CONNECTION_TIMEOUT_SECONDS)
-	_last_sse_inbound_log_at_unix = 0
 	if context == null:
 		_reset_callbacks()
 		return
@@ -54,6 +64,7 @@ func configure(connection_state, request_decoder, context = null) -> void:
 
 
 func dispose() -> void:
+	_incomplete_request_sizes.clear()
 	_connection_state = null
 	_request_decoder = null
 	_reset_callbacks()
@@ -62,16 +73,29 @@ func dispose() -> void:
 func process_frame(tcp_server: TCPServer, running: bool, delta: float) -> void:
 	if not running or tcp_server == null or _connection_state == null:
 		return
+	for client in _incomplete_request_sizes.keys():
+		if not _connection_state.has_client(client):
+			_incomplete_request_sizes.erase(client)
 
 	_accept_new_connections(tcp_server)
 
 	var clients_to_remove: Array[StreamPeerTCP] = []
-	for client in _connection_state.get_clients_snapshot():
+	var clients: Array = _connection_state.get_clients_snapshot()
+	var start := _first_client_index
+	if not clients.is_empty():
+		_first_client_index = (start + 1) % clients.size()
+	for offset in range(clients.size()):
+		var client: StreamPeerTCP = clients[(start + offset) % clients.size()]
+		if _connection_state == null or not _connection_state.has_client(client):
+			continue
 		var should_remove := _process_client(client)
 		if should_remove:
 			clients_to_remove.append(client)
 
 	for client in clients_to_remove:
+		_incomplete_request_sizes.erase(client)
+		if _connection_state == null or not _connection_state.has_client(client):
+			continue
 		_connection_state.remove_client(client)
 		_log("Client disconnected", "info")
 		if _emit_client_disconnected.is_valid():
@@ -87,8 +111,11 @@ func _accept_new_connections(tcp_server: TCPServer) -> void:
 		var client = tcp_server.take_connection()
 		if client == null:
 			return
-		_connection_state.add_client(client)
 		accepted_count += 1
+		if _connection_state.get_connection_count() >= MAX_CLIENTS:
+			client.disconnect_from_host()
+			continue
+		_connection_state.add_client(client)
 		_log("Client connected (total: %d)" % _connection_state.get_connection_count(), "info")
 		if _emit_client_connected.is_valid():
 			_emit_client_connected.call()
@@ -103,32 +130,34 @@ func _process_client(client: StreamPeerTCP) -> bool:
 			return false
 		if _connection_state.has_method("is_sse_streaming") and bool(_connection_state.is_sse_streaming(client)):
 			return _process_sse_streaming_client(client)
-		var available = client.get_available_bytes()
-		var received_bytes_this_frame := false
+		var pending_size: int = _connection_state.get_pending_byte_size(client)
+		# Unexamined bytes may already hold a complete pipeline deferred by the frame cap.
+		if pending_size > 0 and int(_incomplete_request_sizes.get(client, -1)) != pending_size:
+			_process_http_request_async(client)
+			return false
+		var capacity := _max_pending_request_bytes - pending_size
+		if capacity <= 0:
+			_log("Closing client with incomplete HTTP request at buffer capacity", "warning")
+			if _connection_state.has_method("record_rejected_request"):
+				_connection_state.record_rejected_request()
+			client.disconnect_from_host()
+			return true
+		var available := client.get_available_bytes()
 		if available > 0:
-			var data = client.get_data(available)
+			var data := client.get_partial_data(mini(available, mini(capacity, MAX_READ_BYTES_PER_CLIENT_FRAME)))
 			if data[0] != OK:
 				_log("Error receiving data: %s" % data[0], "warning")
-				return false
-			var incoming_bytes: PackedByteArray = data[1]
-			received_bytes_this_frame = not incoming_bytes.is_empty()
-			var pending_byte_size: int = _connection_state.append_pending_bytes(client, incoming_bytes)
-			if pending_byte_size > _max_pending_request_bytes:
-				if _try_handle_pending_framing_error(client, _connection_state.get_pending_bytes(client)):
-					return true
-				_log("Closing client with oversized pending HTTP request buffer: %d bytes" % pending_byte_size, "warning")
-				if _connection_state.has_method("record_rejected_request"):
-					_connection_state.record_rejected_request()
-				client.disconnect_from_host()
 				return true
-			_log("Received %d bytes, total pending: %d bytes" % [available, pending_byte_size], "debug")
-		if not received_bytes_this_frame and _should_disconnect_idle_http_client(client):
+			var incoming_bytes: PackedByteArray = data[1]
+			if not incoming_bytes.is_empty():
+				pending_size = _connection_state.append_pending_bytes(client, incoming_bytes)
+				_log("Received %d bytes, total pending: %d bytes" % [incoming_bytes.size(), pending_size], "debug")
+				_process_http_request_async(client)
+				return false
+		if _should_disconnect_idle_http_client(client):
 			_log("Closing idle HTTP client after %d seconds without activity" % _http_idle_connection_timeout_seconds, "debug")
 			client.disconnect_from_host()
 			return true
-		if not _connection_state.is_pending_empty(client):
-			_process_http_request_async(client)
-			return false
 		return false
 
 	if status == StreamPeerTCP.STATUS_ERROR or status == StreamPeerTCP.STATUS_NONE:
@@ -150,18 +179,6 @@ func _should_disconnect_idle_http_client(client: StreamPeerTCP) -> bool:
 	return now - last_seen_at_unix >= _http_idle_connection_timeout_seconds
 
 
-func _try_handle_pending_framing_error(client: StreamPeerTCP, pending_data: PackedByteArray) -> bool:
-	if _request_decoder == null:
-		return false
-	var decoded_request: Dictionary = _request_decoder.decode_pending_request_bytes(pending_data)
-	if not bool(decoded_request.get("ready", false)):
-		return false
-	if not bool(decoded_request.get("framing_error", false)):
-		return false
-	_handle_framing_error(client, decoded_request)
-	return true
-
-
 func _process_http_request_async(client: StreamPeerTCP) -> void:
 	if _connection_state.is_processing(client):
 		return
@@ -170,13 +187,22 @@ func _process_http_request_async(client: StreamPeerTCP) -> void:
 
 	var drained_count := 0
 	while _connection_state != null and _connection_state.has_client(client):
+		var frame := Engine.get_process_frames()
+		if frame != _request_budget_frame:
+			_request_budget_frame = frame
+			_requests_this_frame = 0
+		if _requests_this_frame >= MAX_REQUESTS_PER_DRAIN:
+			return
 		var data: PackedByteArray = _connection_state.get_pending_bytes(client)
 		if data.is_empty():
 			return
 		var decoded_request: Dictionary = _request_decoder.decode_pending_request_bytes(data)
 		if not bool(decoded_request.get("ready", false)):
+			_incomplete_request_sizes[client] = data.size()
 			_log_pending_request_wait(decoded_request, data.size())
 			return
+		_incomplete_request_sizes.erase(client)
+		_requests_this_frame += 1
 		if bool(decoded_request.get("framing_error", false)):
 			_handle_framing_error(client, decoded_request)
 			return
@@ -248,7 +274,6 @@ func _process_http_request_async(client: StreamPeerTCP) -> void:
 
 		drained_count += 1
 		if drained_count >= MAX_REQUESTS_PER_DRAIN and not _connection_state.is_pending_empty(client):
-			call_deferred("_process_http_request_async", client)
 			return
 
 
@@ -291,7 +316,7 @@ func _open_sse_stream(client: StreamPeerTCP, response: Dictionary) -> bool:
 
 func _process_sse_streaming_client(client: StreamPeerTCP) -> bool:
 	if client.get_available_bytes() > 0:
-		var byte_count := client.get_available_bytes()
+		var byte_count := mini(client.get_available_bytes(), MAX_READ_BYTES_PER_CLIENT_FRAME)
 		client.get_data(byte_count)
 		_log_sse_inbound_bytes(byte_count)
 	if _drain_sse_events(client):
