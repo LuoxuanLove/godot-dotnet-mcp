@@ -255,6 +255,13 @@ func run_case(tree: SceneTree) -> Dictionary:
 	dap_executor._drain_frames(burst, drained, "rollover", fresh)
 	if fresh.size() != 32 or drained.size() != 200:
 		return _failure("A full session history must still collect newly polled events.")
+	for _index in range(6):
+		dap_executor._drain_frames(burst, drained, "rollover", fresh)
+	if fresh.size() != 224 or drained.size() != 200:
+		return _failure("One output poll must retain new messages beyond the session history window.")
+	var rows := [[""], [""], [""]]
+	if dap_executor._remaining_request_budget(rows, JSON.stringify(rows).length()) != 0:
+		return _failure("Request preflight must only charge separators between container entries.")
 	var dap_tools: Array[Dictionary] = dap_executor.get_tools()
 	var dap_tool := _find_tool(dap_tools, "debugger")
 	if dap_tool.is_empty():

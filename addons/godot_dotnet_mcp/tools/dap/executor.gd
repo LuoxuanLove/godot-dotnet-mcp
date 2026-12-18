@@ -13,6 +13,8 @@ const MAX_HEADER_BYTES := 64 * 1024
 const MAX_BUFFER_BYTES := MAX_FRAME_BYTES + MAX_HEADER_BYTES
 const IO_SLICE_BYTES := 64 * 1024
 const MAX_FRAMES_PER_TICK := 32
+const MAX_POLL_MESSAGES := 1024
+const MAX_POLL_BYTES := 4 * 1024 * 1024
 const MAX_BREAKPOINT_SOURCES := 512
 const MAX_BREAKPOINTS_PER_SOURCE := 256
 
@@ -291,6 +293,8 @@ func _collect_output(args: Dictionary) -> Dictionary:
 		if str(message.get("type", "")) == "event" and str(message.get("event", "")) == "output":
 			outputs.append((message.get("body", {}) as Dictionary).duplicate(true))
 	var data := {"outputs": _sanitize_value(outputs), "session_id": str(session.get("id", ""))}
+	if read_result.get("poll_limit", false):
+		data["more_available"] = true
 	if bool(args.get("include_raw", false)):
 		data["messages"] = _sanitize_value(new_messages)
 	return _success(data)
@@ -404,13 +408,13 @@ func _remaining_request_budget(value: Variant, remaining: int, depth: int = 0) -
 	if value is Array or value is Dictionary:
 		if value.size() > 16384 or value.size() > remaining:
 			return -1
-		remaining -= 2
+		remaining -= 2 + maxi(0, value.size() - 1)
 		for item in value:
 			if value is Dictionary:
-				remaining = _remaining_request_budget(item, remaining - 1, depth + 1)
+				remaining = _remaining_request_budget(item, remaining, depth + 1)
 				remaining = _remaining_request_budget(value[item], remaining - 1, depth + 1)
 			else:
-				remaining = _remaining_request_budget(item, remaining - 1, depth + 1)
+				remaining = _remaining_request_budget(item, remaining, depth + 1)
 			if remaining < 0:
 				return -1
 		return remaining
@@ -451,6 +455,8 @@ func _read_messages(session: Dictionary, timeout_ms: int, request_seq: int = -1,
 	var messages: Array = session.get("messages", [])
 	var started := Time.get_ticks_msec()
 	var drain_pending := not buffer.is_empty()
+	var poll_bytes := 0
+	var poll_limit := false
 	while Time.get_ticks_msec() - started <= timeout_ms:
 		peer.poll()
 		if not drain_pending:
@@ -469,18 +475,25 @@ func _read_messages(session: Dictionary, timeout_ms: int, request_seq: int = -1,
 				_close_session(session.id)
 				return _error(tr("DAP read failed"), {"error_type": "dap_unavailable", "code": packet[0]})
 			buffer.append_array(packet[1])
+		var before := buffer.size()
 		var drain_result := _drain_frames(buffer, messages, session.id, collected)
 		if not drain_result.success:
 			_close_session(session.id)
 			return drain_result
 		buffer = drain_result.buffer
+		poll_bytes += before - buffer.size()
+		if collected is Array and (collected.size() >= MAX_POLL_MESSAGES or poll_bytes >= MAX_POLL_BYTES):
+			poll_limit = true
+			break
 		drain_pending = bool(drain_result.get("more", false))
 		if request_seq >= 0 and not _find_response(messages, request_seq).is_empty():
 			break
 		await _wait_frame()
 	session["buffer"] = buffer
 	session["messages"] = messages
-	return _success({})
+	var result := _success({})
+	result["poll_limit"] = poll_limit
+	return result
 
 
 func _store_breakpoints(session_id: String, source_path: String, lines: Array) -> void:
@@ -524,7 +537,6 @@ func _drain_frames(buffer: PackedByteArray, messages: Array, session_id: String,
 			_trim_messages(messages)
 			if collected is Array:
 				collected.append(parsed)
-				_trim_messages(collected)
 		buffer = buffer.slice(body_start + content_length)
 	return {"success": true, "buffer": buffer, "more": not buffer.is_empty()}
 

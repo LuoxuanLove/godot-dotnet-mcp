@@ -132,6 +132,13 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var source_code := "extends Node\nfunc _ready() -> void:\n\tpass\n"
 	_write_text(gd_path, source_code)
 	var malformed = LspClientScript.new()
+	malformed._tcp = StreamPeerTCP.new()
+	malformed._state = LspClientScript.STATE_WAITING_DIAGNOSTICS
+	malformed._write_buffer = "partial".to_utf8_buffer()
+	malformed._deadline_msec = Time.get_ticks_msec()
+	malformed.tick(0.0)
+	if malformed.get_status().get("error", "") != tr("LSP write timed out"):
+		return _failure("A partial document must report a write timeout before waiting for diagnostics.")
 	for header in ["X".repeat(65536), "Content-Length: 16777217\r\n\r\n", "Content-Length: 999999999999999999999\r\n\r\n"]:
 		malformed._read_buffer = header.to_utf8_buffer()
 		malformed._try_parse_frame()

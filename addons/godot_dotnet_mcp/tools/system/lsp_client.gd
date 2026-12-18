@@ -122,12 +122,14 @@ func tick(_delta: float) -> void:
 		return
 
 	if Time.get_ticks_msec() >= _deadline_msec:
-		if _state == STATE_WAITING_DIAGNOSTICS:
+		if not _write_buffer.is_empty():
+			_finish_failure(tr("LSP write timed out"))
+		elif _state == STATE_WAITING_DIAGNOSTICS:
 			_finish_timeout()
 		elif _state == STATE_CONNECTING:
-			_finish_failure("LSP connection timeout after %dms" % _request_timeout_ms)
+			_finish_failure(tr("LSP connection timeout after %dms") % _request_timeout_ms)
 		else:
-			_finish_failure("No response from LSP initialize - is Godot's LSP enabled?")
+			_finish_failure(tr("No response from LSP initialize - is Godot's LSP enabled?"))
 		return
 	var frame := Engine.get_process_frames()
 	if frame == _last_tick_frame:
@@ -203,8 +205,6 @@ func _tick_connecting() -> void:
 
 	var tcp_status := _tcp.get_status()
 	if tcp_status == StreamPeerTCP.STATUS_CONNECTING:
-		if Time.get_ticks_msec() > _deadline_msec:
-			_finish_failure("LSP connection timeout after %dms" % _request_timeout_ms)
 		return
 
 	if tcp_status != StreamPeerTCP.STATUS_CONNECTED:
@@ -250,8 +250,6 @@ func _tick_waiting_initialize() -> void:
 			return
 
 	_drain_pending = processed == 8 and not _read_buffer.is_empty()
-	if has_active_request() and Time.get_ticks_msec() > _deadline_msec:
-		_finish_failure("No response from LSP initialize - is Godot's LSP enabled?")
 
 
 func _tick_waiting_diagnostics() -> void:
@@ -274,8 +272,6 @@ func _tick_waiting_diagnostics() -> void:
 			return
 
 	_drain_pending = processed == 8 and not _read_buffer.is_empty()
-	if has_active_request() and Time.get_ticks_msec() > _deadline_msec:
-		_finish_timeout()
 
 
 func _try_parse_frame() -> Dictionary:
@@ -432,7 +428,7 @@ func _finish_success(result: Dictionary) -> void:
 
 
 func _finish_timeout() -> void:
-	_finish_failure("No diagnostics received within timeout - script may be clean or LSP response is slow.")
+	_finish_failure(tr("No diagnostics received within timeout - script may be clean or LSP response is slow."))
 
 
 func _finish_failure(message: String) -> Dictionary:
@@ -507,7 +503,7 @@ func _queue_message(body: String) -> void:
 
 func _flush_write() -> void:
 	if Time.get_ticks_msec() >= _deadline_msec:
-		_finish_failure("LSP write timed out")
+		_finish_failure(tr("LSP write timed out"))
 		return
 	var end := mini(_write_offset + IO_SLICE_BYTES, _write_buffer.size())
 	var write := _tcp.put_partial_data(_write_buffer.slice(_write_offset, end))
