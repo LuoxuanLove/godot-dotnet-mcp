@@ -1,0 +1,29 @@
+docs/zh-CN/变更日志.md
+  s_8f17038b33b01e::t_b131816aae4fa5 28-30
+  s_8f17038b33b01e::t_e47bbbc86c619e 31
+docs/en/CHANGELOG.md
+  s_8f17038b33b01e::t_b131816aae4fa5 27-29
+  s_8f17038b33b01e::t_82e9ad1ff3a199 30
+docs/ja/変更履歴.md
+  s_8f17038b33b01e::t_b131816aae4fa5 27-29
+  s_8f17038b33b01e::t_d1e5b8c791bfd9 30
+docs/ko/변경-로그.md
+  s_8f17038b33b01e::t_b131816aae4fa5 27-29
+  s_8f17038b33b01e::t_0217dcf54c0ffe 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a3ce981d5223b150b93b2358bdec6c967d483829",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
