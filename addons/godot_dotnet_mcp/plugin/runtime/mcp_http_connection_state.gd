@@ -119,12 +119,13 @@ func clear_pending_data(client: StreamPeerTCP) -> void:
 	_pending_data.erase(client)
 
 
-func mark_sse_streaming(client: StreamPeerTCP, session_id: String = "", next_event_index: int = 0) -> void:
+func mark_sse_streaming(client: StreamPeerTCP, session_id: String = "", next_event_index: int = 0, replay_end: int = 0) -> void:
 	if not _client_states.has(client):
 		return
 	var state: Dictionary = _client_states.get(client, {})
 	var now := _now_unix()
 	state["transport_mode"] = "sse"
+	state["sse_replay_end"] = replay_end
 	state["sse_session_id"] = session_id.strip_edges()
 	state["sse_next_event_index"] = max(next_event_index, 0)
 	state["last_seen_at_unix"] = now
@@ -158,6 +159,11 @@ func get_sse_session_id(client: StreamPeerTCP) -> String:
 		return ""
 	var state: Dictionary = _client_states.get(client, {})
 	return str(state.get("sse_session_id", ""))
+
+
+func has_pending_replay(client: StreamPeerTCP) -> bool:
+	var state: Dictionary = _client_states.get(client, {})
+	return int(state.get("sse_next_event_index", 0)) < int(state.get("sse_replay_end", 0))
 
 
 func get_sse_next_event_index(client: StreamPeerTCP) -> int:

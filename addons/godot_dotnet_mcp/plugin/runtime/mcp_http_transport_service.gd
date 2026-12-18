@@ -133,7 +133,8 @@ func _process_client(client: StreamPeerTCP) -> bool:
 	var deferred_input := pending_size > 0 and int(_incomplete_request_sizes.get(client, -1)) != pending_size
 	# Polling a peer that has shut down its write half can close both directions.
 	# Complete already accepted work before asking for more input.
-	if not WriteBuffer.pending(client) and not deferred_input and not _connection_state.is_processing(client):
+	var pending_replay: bool = _connection_state.has_method("has_pending_replay") and _connection_state.has_pending_replay(client)
+	if not WriteBuffer.pending(client) and not deferred_input and not pending_replay and not _connection_state.is_processing(client):
 		client.poll()
 	var status = client.get_status()
 
@@ -334,15 +335,17 @@ func _open_sse_stream(client: StreamPeerTCP, response: Dictionary) -> bool:
 	var stream_response := response.duplicate(true)
 	var session_id := str(stream_response.get("_sse_session_id", "")).strip_edges()
 	var next_event_index := int(stream_response.get("_sse_next_event_index", 0))
+	var replay_end := int(stream_response.get("_sse_replay_end", 0))
+	stream_response.erase("_sse_replay_end")
 	stream_response.erase("_sse_session_id")
 	stream_response.erase("_sse_next_event_index")
 	var write_ok := bool(_write_sse_stream_open.call(client, stream_response))
 	if write_ok and _connection_state != null and _connection_state.has_method("mark_sse_streaming"):
 		if WriteBuffer.pending(client):
 			client.get_meta(WriteBuffer.PENDING)["next_index"] = next_event_index
-			_connection_state.mark_sse_streaming(client, session_id, 0)
+			_connection_state.mark_sse_streaming(client, session_id, 0, replay_end)
 		else:
-			_connection_state.mark_sse_streaming(client, session_id, next_event_index)
+			_connection_state.mark_sse_streaming(client, session_id, next_event_index, replay_end)
 		_connection_state.set_pending_data(client, "")
 	return write_ok
 

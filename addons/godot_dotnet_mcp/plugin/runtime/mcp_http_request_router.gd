@@ -381,6 +381,7 @@ func _build_mcp_sse_stream_response(headers: Dictionary) -> Dictionary:
 		response_events.push_front(_build_sse_endpoint_event(headers))
 	var prefix := MCPHttpSseEventQueueScript.format_prefix(response_events)
 	var next_event_index := _sse_event_count(session_id)
+	var replay_end := next_event_index
 	var resume := _sse_resume_status(session_id, last_event_id)
 	if resume.get("found", false) and int(resume.get("event_count_after_cursor", 0)) > 0:
 		next_event_index = int(resume.start_index) + int(prefix.count)
@@ -392,6 +393,7 @@ func _build_mcp_sse_stream_response(headers: Dictionary) -> Dictionary:
 		"_mcp_session_id": session_id,
 		"_sse_session_id": session_id,
 		"_sse_next_event_index": next_event_index,
+		"_sse_replay_end": replay_end,
 		"_headers": {
 			"Cache-Control": "no-cache, no-transform",
 			"X-Accel-Buffering": "no"

@@ -161,6 +161,8 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	replay_queue.append_event("large-replay", "message", "字".repeat(60000))
 	replay_queue.append_event("large-replay", "message", "文".repeat(60000))
 	var opening: Dictionary = router._build_mcp_sse_stream_response({"mcp-session-id": "large-replay", "last-event-id": cursor.id})
+	if opening.get("_sse_replay_end") != 3:
+		return _failure("A split opening must preserve the requested replay end across peer EOF.")
 	if replay_queue.events_after_cursor("large-replay", cursor.id).size() != 1 or replay_queue.events_since_index_with_cursor("large-replay", 1).next_index != 2:
 		return _failure("Opening and live streams must copy just the selected event prefix.")
 	if opening._sse_next_event_index != 2 or not opening._raw_body.contains("字") or opening._raw_body.contains("文"):
