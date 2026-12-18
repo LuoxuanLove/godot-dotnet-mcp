@@ -1,0 +1,38 @@
+tests/godot_plugin_harness_fixture/tests/mcp_catalog_tab_rendering_contract_test.gd
+  s_8f17038b33b01e::t_750954d8d72bfd 175-179
+addons/godot_dotnet_mcp/ui/server_tab.gd
+  s_8f17038b33b01e::t_32cea38675353d 257,317
+addons/godot_dotnet_mcp/ui/config_tab.gd
+  s_8f17038b33b01e::t_750954d8d72bfd 112,117
+addons/godot_dotnet_mcp/ui/server_panel.tscn
+  s_8f17038b33b01e::t_32cea38675353d 13,57
+addons/godot_dotnet_mcp/ui/mcp_dock.gd
+  s_8f17038b33b01e::t_32cea38675353d 454-457,459-463,492
+  s_8f17038b33b01e::t_2e03296d99e475 67,75-78,106,464-471,475,479-481,483-491,517
+tests/godot_plugin_harness_fixture/tests/mcp_dock_settings_tab_contract_test.gd
+  s_8f17038b33b01e::t_52a0f6016503f1 4,10-11,96,174-180,385-386,388,392-393,399-402,406,411-412
+  s_8f17038b33b01e::t_2e03296d99e475 168-169,182-183,206-207
+  s_8f17038b33b01e::t_4199dcc6c54351 187-204
+tests/godot_plugin_harness_fixture/tests/config_tab_rendering_contract_test.gd
+  s_8f17038b33b01e::t_ee492ececff53b 175-177,181,201-202
+docs/ko/인터페이스/Dock-UI-스타일-가이드.md
+  s_8f17038b33b01e::t_750954d8d72bfd 3
+addons/godot_dotnet_mcp/ui/mcp_catalog_tab.gd
+  s_8f17038b33b01e::t_750954d8d72bfd 348
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e7be2149fac2c64538117de21939b71269d6fd7c",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
