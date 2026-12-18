@@ -674,9 +674,18 @@ try {
     $requiredHeadlessCases = @($RequiredCases | Where-Object { $EditorProbeCases -notcontains $_ -and $IsolatedHeadlessCases -notcontains $_ })
     if ($requiredHeadlessCases.Count -gt 0) {
         Remove-Item Env:\GODOT_PLUGIN_HARNESS_ONLY_CASE -ErrorAction SilentlyContinue
-        $headlessResult = Invoke-Harness -Description "Run required headless harness cases" -ExtraArgs @("--keep-stage-root", "--cases", (Format-CaseList -Cases $requiredHeadlessCases))
-        Assert-HarnessResults -HarnessJson $headlessResult.Json -ExpectedCases $requiredHeadlessCases -Description "Required headless harness batch"
-        $TimingRecords.Add((New-TimingRecord -Name "Run required headless harness cases" -Duration $headlessResult.Duration -CaseTimings (Get-CaseTimingRecords -HarnessJson $headlessResult.Json)))
+        # Each Godot process has its own 120-second deadline.
+        $batchSize = 45
+        $batchCount = [Math]::Ceiling($requiredHeadlessCases.Count / $batchSize)
+        for ($start = 0; $start -lt $requiredHeadlessCases.Count; $start += $batchSize) {
+            $last = [Math]::Min($start + $batchSize, $requiredHeadlessCases.Count) - 1
+            $cases = @($requiredHeadlessCases[$start..$last])
+            $number = 1 + $start / $batchSize
+            $description = "Required headless batch $number/$batchCount (filtered manifest positions $($start + 1)-$($last + 1))"
+            $headlessResult = Invoke-Harness -Description $description -ExtraArgs @("--keep-stage-root", "--cases", (Format-CaseList -Cases $cases))
+            Assert-HarnessResults -HarnessJson $headlessResult.Json -ExpectedCases $cases -Description $description
+            $TimingRecords.Add((New-TimingRecord -Name $description -Duration $headlessResult.Duration -CaseTimings (Get-CaseTimingRecords -HarnessJson $headlessResult.Json)))
+        }
     }
 
     foreach ($caseName in $IsolatedHeadlessCases) {

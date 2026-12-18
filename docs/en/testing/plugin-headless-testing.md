@@ -217,6 +217,8 @@ Benefits:
 
 ### 2. The suite supports single-case and multi-case runs
 
+`scripts/test_plugin_side_roslyn.ps1` splits required headless cases into batches of up to 45. Each batch stages and builds a fresh project, adding setup time in exchange for a separate 120-second Godot deadline. Isolated cases and editor probes run individually.
+
 `headless_suite_runner.gd` supports case-level start and end logs, single-case filters, multi-case selection, per-case and suite duration output, per-case cleanup hooks, and suite-level final cleanup.
 
 This is useful for debugging hangs, performance problems, and cleanup issues.

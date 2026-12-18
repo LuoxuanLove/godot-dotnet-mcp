@@ -26,6 +26,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Deferred Settings version-table Switch actions until after Tree mouse-selection events complete, preventing Godot from rejecting row rebuilds and flooding the Output panel with null item errors.
 - Fixed update verification after a hot reload: legacy runtime state now falls back safely while refreshed commit histories replace the removed remote comparison cache.
 
+### Internal
+
+- Run up to 45 required headless cases per process. Each batch gets a separate 120-second timeout. Isolated cases and editor probes still run individually.
+
 ## [2.0.0] - 2026-07-04
 
 ### Added
