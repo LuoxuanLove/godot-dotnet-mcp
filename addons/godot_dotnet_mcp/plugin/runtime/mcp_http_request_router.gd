@@ -376,18 +376,24 @@ func _build_mcp_sse_stream_response(headers: Dictionary) -> Dictionary:
 	var events := _sse_events_after_cursor(session_id, last_event_id)
 	if events.is_empty():
 		events = [event]
-	var response_events := events.duplicate(true)
+	var response_events := events.duplicate()
 	if last_event_id.is_empty():
 		response_events.push_front(_build_sse_endpoint_event(headers))
+	var prefix := MCPHttpSseEventQueueScript.format_prefix(response_events)
 	var next_event_index := _sse_event_count(session_id)
+	var replay_end := next_event_index
+	var resume := _sse_resume_status(session_id, last_event_id)
+	if resume.get("found", false) and int(resume.get("event_count_after_cursor", 0)) > 0:
+		next_event_index = int(resume.start_index) + int(prefix.count)
 	return {
 		"status": 200,
 		"_stream_mode": "sse",
-		"_raw_body": _format_sse_events(response_events),
+		"_raw_body": prefix.body,
 		"_content_type": "text/event-stream; charset=utf-8",
 		"_mcp_session_id": session_id,
 		"_sse_session_id": session_id,
 		"_sse_next_event_index": next_event_index,
+		"_sse_replay_end": replay_end,
 		"_headers": {
 			"Cache-Control": "no-cache, no-transform",
 			"X-Accel-Buffering": "no"
@@ -402,6 +408,12 @@ func _build_mcp_post_sse_response(headers: Dictionary, json_rpc_response: Dictio
 	var should_queue_event := establish_session or has_existing_session
 	var session_id := _resolve_mcp_session_id(headers, not establish_session) if should_queue_event else ""
 	var event := _append_sse_event(session_id, json_rpc_response.duplicate(true), "streamable-http-post") if should_queue_event else _build_one_shot_sse_event(json_rpc_response)
+	if event.is_empty():
+		return {
+			"jsonrpc": "2.0",
+			"id": json_rpc_response.get("id"),
+			"error": {"code": -32603, "message": tr("Insufficient capacity for this SSE response.")}
+		}
 	var response := {
 		"status": 200,
 		"_raw_body": _format_sse_events([event]),

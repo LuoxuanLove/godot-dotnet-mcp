@@ -1,6 +1,8 @@
 extends RefCounted
 
 const HttpTransportServiceScript = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_transport_service.gd")
+const ResponseService = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_response_service.gd")
+const WriteBuffer = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_write_buffer.gd")
 const HttpTransportContextScript = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_transport_context.gd")
 const HttpConnectionStateScript = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_connection_state.gd")
 const HttpRequestDecoderScript = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_request_decoder.gd")
@@ -31,6 +33,13 @@ var _queued_sse_next_index := 0
 var _routed_bodies: Array[String] = []
 var _record_routed_body_content := true
 var _synchronous_route_frames: Array[int] = []
+
+
+class StalledTransport:
+	extends "res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_transport_service.gd"
+
+	func _flush_pending_write(client: StreamPeerTCP) -> Error:
+		return WriteBuffer._record_progress(client, OK, 0)
 
 
 class CountingDecoder:
@@ -230,6 +239,9 @@ func run_case(tree: SceneTree) -> Dictionary:
 	if not bool(complete_oversized_length_check.get("success", false)):
 		return complete_oversized_length_check
 
+	var writes := await _run_partial_response_contract(tree)
+	if not writes.success:
+		return writes
 	var max_length_check: Dictionary = await _run_max_content_length_contract(tree)
 	if not bool(max_length_check.get("success", false)):
 		return max_length_check
@@ -1001,6 +1013,149 @@ func _run_pending_buffer_copy_boundary_contract() -> Dictionary:
 	return {"success": true, "error": ""}
 
 
+func _run_partial_response_contract(tree: SceneTree) -> Dictionary:
+	var server := TCPServer.new()
+	var port := _pick_free_port(26740)
+	if port <= 0 or server.listen(port, "127.0.0.1") != OK:
+		return _failure("Could not start the HTTP partial write fixture.")
+	var state = HttpConnectionStateScript.new()
+	var transport = HttpTransportServiceScript.new()
+	var responses = ResponseService.new()
+	var context = HttpTransportContextScript.new()
+	var payload := "plugin_lifecycle_reload ack_reload_123 " + "音乐".repeat(60000)
+	var paths: Array[String] = []
+	context.route_request_async = func(_method, path, _body, _headers):
+		paths.append(path)
+		return {"_raw_body": payload if path == "/large" else "done"}
+	context.write_http_response = Callable(responses, "send_http_response")
+	var decoder = HttpRequestDecoderScript.new()
+	transport.configure(state, decoder, context)
+	var reader := StreamPeerTCP.new()
+	reader.connect_to_host("127.0.0.1", port)
+	for _i in range(40):
+		reader.poll()
+		transport.process_frame(server, true, 0.016)
+		if state.get_connection_count() == 1:
+			break
+		await tree.process_frame
+	if state.get_connection_count() != 1:
+		return _failure("Could not connect the partial write reader.")
+	var peer: StreamPeerTCP = state.get_clients_snapshot()[0]
+	state.set_pending_data(peer, "GET /large HTTP/1.1\r\n\r\nGET /next HTTP/1.1\r\n\r\n")
+	WriteBuffer.expect_reload("reload_123")
+	var reload_service = preload("res://addons/godot_dotnet_mcp/plugin/plugin_config_reload_wiring_service.gd").new()
+	var completed := []
+	reload_service.call("_finish_after_responses", tree, func(): completed.append(true), "reload_123")
+	await tree.process_frame
+	if not completed.is_empty():
+		return _failure("An early reload timer must allow the deferred RPC result to register.")
+	transport.process_frame(server, true, 0.016)
+	if not WriteBuffer.pending(peer) or paths != ["/large"]:
+		return _failure("A large response must yield before routing the next request.")
+	var remaining := WriteBuffer.MAX_RETAINED_BYTES - WriteBuffer.retained_bytes()
+	if remaining == WriteBuffer.MAX_RETAINED_BYTES or not WriteBuffer.can_admit(WriteBuffer.MAX_PACKET_BYTES) or WriteBuffer.can_admit(WriteBuffer.MAX_PACKET_BYTES + 1):
+		return _failure("Output admission must reserve the entire packet before sending its prefix.")
+	if WriteBuffer.reload_pending("") or WriteBuffer.reload_pending("other"):
+		return _failure("Dock reloads and unrelated requests must not wait for this response.")
+	var packet: Dictionary = peer.get_meta(WriteBuffer.PENDING)
+	var limit: int = packet.bytes.size() + 1024
+	if not WriteBuffer.can_admit(1024, limit) or WriteBuffer.can_admit(1025, limit):
+		return _failure("Admission must charge the entire retained packet after a partial write.")
+	packet.last_progress = Time.get_ticks_msec() - WriteBuffer.STALL_TIMEOUT_MS
+	state._client_states[peer].last_seen_at_unix = int(Time.get_unix_time_from_system()) - 60
+	var received := PackedByteArray()
+	for _i in range(120):
+		await tree.process_frame
+		if WriteBuffer.pending(peer) and not completed.is_empty():
+			return _failure("Reload must wait for the in-flight HTTP acknowledgement.")
+		transport.configure(state, decoder, context)
+		transport.process_frame(server, true, 0.016)
+		if not WriteBuffer.pending(peer) and state.get_last_seen_at_unix(peer) < int(Time.get_unix_time_from_system()) - 5:
+			return _failure("The keep-alive idle window must restart after the final write.")
+		reader.poll()
+		var available := reader.get_available_bytes()
+		if available > 0:
+			received.append_array(reader.get_data(available)[1])
+		if received.size() > 4 and received.slice(received.size() - 4).get_string_from_ascii() == "done":
+			break
+	var text := received.get_string_from_utf8()
+	if paths != ["/large", "/next"] or not text.contains("\r\n\r\n" + payload + "HTTP/1.1 ") or not text.ends_with("\r\n\r\ndone"):
+		return _failure("Sliced UTF-8 responses must preserve every byte and pipeline order.")
+	await tree.process_frame
+	if completed.size() != 1 or WriteBuffer.retained_bytes() != 0:
+		return _failure("Response completion must release capacity and schedule exactly one reload.")
+	var queue = HttpSseEventQueueScript.new()
+	queue.append_event("slow", "message", payload)
+	queue.append_event("slow", "message", payload)
+	context.write_sse_events = Callable(responses, "send_sse_events")
+	context.get_sse_events_since_index = Callable(queue, "events_since_index_with_cursor")
+	transport.configure(state, decoder, context)
+	state.mark_sse_streaming(peer, "slow")
+	transport.process_frame(server, true, 0.016)
+	if not WriteBuffer.pending(peer) or state.get_sse_next_event_index(peer) != 0:
+		return _failure("A pending SSE batch must not advance the delivered cursor.")
+	var pending: Dictionary = peer.get_meta(WriteBuffer.PENDING)
+	pending.last_progress = Time.get_ticks_msec() - WriteBuffer.STALL_TIMEOUT_MS
+	var previous_offset := int(pending.offset)
+	await tree.process_frame
+	transport.process_frame(server, true, 0.016)
+	if not state.has_client(peer) or int(pending.offset) <= previous_offset:
+		return _failure("A writable socket must resume after a long editor pause.")
+	for _i in range(80):
+		reader.poll()
+		if reader.get_available_bytes() > 0:
+			reader.get_partial_data(reader.get_available_bytes())
+		await tree.process_frame
+		transport.process_frame(server, true, 0.016)
+		if not WriteBuffer.pending(peer):
+			break
+	if state.get_sse_next_event_index(peer) != 1 or WriteBuffer.retained_bytes() != 0:
+		return _failure("Only the final write may commit the delivered SSE cursor.")
+	transport.process_frame(server, true, 0.016)
+	if not WriteBuffer.pending(peer):
+		return _failure("Expected another pending event before simulating a stall.")
+	pending = peer.get_meta(WriteBuffer.PENDING)
+	pending.last_progress = Time.get_ticks_msec() - WriteBuffer.STALL_TIMEOUT_MS
+	state.remove_client(peer)
+	if WriteBuffer.retained_bytes() != 0 or WriteBuffer.pending(peer):
+		return _failure("Removing a peer must release its pending output.")
+	state.add_client(peer)
+	state.mark_sse_streaming(peer, "slow", 1)
+	for _i in range(33):
+		queue.append_event("slow", "message", "more")
+	transport.process_frame(server, true, 0.016)
+	if state.has_client(peer):
+		return _failure("A live stream that falls behind retention must disconnect instead of skipping events.")
+	var stalled := StalledTransport.new()
+	stalled.configure(state, decoder, context)
+	reader = StreamPeerTCP.new()
+	reader.connect_to_host("127.0.0.1", port)
+	for _i in range(40):
+		await tree.process_frame
+		reader.poll()
+		stalled.process_frame(server, true, 0.016)
+		if state.get_connection_count() == 1:
+			break
+	if state.get_connection_count() != 1:
+		return _failure("Could not connect stalled SSE reader.")
+	peer = state.get_clients_snapshot()[0]
+	state.mark_sse_streaming(peer, "stall")
+	queue.append_event("stall", "message", payload)
+	stalled.process_frame(server, true, 0.016)
+	if not WriteBuffer.pending(peer):
+		return _failure("Expected a buffered SSE packet before timeout.")
+	peer.get_meta(WriteBuffer.PENDING)["last_progress"] = Time.get_ticks_msec() - WriteBuffer.STALL_TIMEOUT_MS
+	stalled.process_frame(server, true, 0.016)
+	if state.has_client(peer) or WriteBuffer.retained_bytes() != 0 or peer.get_status() == StreamPeerTCP.STATUS_CONNECTED:
+		return _failure("A zero-progress write after timeout must disconnect the peer and release capacity.")
+	stalled.dispose()
+	state.disconnect_all_clients()
+	reader.disconnect_from_host()
+	server.stop()
+	transport.dispose()
+	return {"success": true}
+
+
 func _run_max_content_length_contract(tree: SceneTree) -> Dictionary:
 	_reset_state()
 	_record_routed_body_content = false
@@ -1201,7 +1356,7 @@ func _run_frame_budget_contract(tree: SceneTree) -> Dictionary:
 	context.write_sse_heartbeat = func(_peer): return false
 	context.route_request_async = func(_method, _path, _body, _headers): return {"_terminate_mcp_session_id": "closing"}
 	transport.configure(state, decoder, context)
-	for start in [0, 1]:
+	for start in [0, 1, 2]:
 		var stream := StreamPeerTCP.new()
 		stream.connect_to_host("127.0.0.1", port)
 		for _index in range(40):
@@ -1214,12 +1369,20 @@ func _run_frame_budget_contract(tree: SceneTree) -> Dictionary:
 			return _failure("Expected a second connection for concurrent SSE teardown.")
 		var stream_peer = state.get_clients_snapshot()[1]
 		state.mark_sse_streaming(stream_peer, "closing")
+		if start == 2:
+			var responses = ResponseService.new()
+			if not responses.send_sse_events(stream_peer, "x".repeat(150000)) or not WriteBuffer.pending(stream_peer):
+				return _failure("Expected in-flight output before DELETE.")
+			context.write_http_response = func(_peer, _data, _no_body): return false
+			transport.configure(state, decoder, context)
 		state.set_pending_data(peers[1], "DELETE /mcp HTTP/1.1\r\n\r\n")
 		transport.set("_first_client_index", start)
 		var before_disconnect := _disconnected_count
 		var before_archive: int = state._recent_client_sessions.size()
 		await tree.process_frame
 		transport.process_frame(tcp_server, true, 0.016)
+		if WriteBuffer.pending(stream_peer):
+			return _failure("Session termination must release pending output even if the acknowledgement fails.")
 		if _disconnected_count != before_disconnect + 1 or state._recent_client_sessions.size() != before_archive + 1:
 			return _failure("Concurrent stream failure and DELETE must archive and signal exactly once in either order.")
 		stream.disconnect_from_host()

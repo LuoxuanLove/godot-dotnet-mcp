@@ -2,6 +2,8 @@
 extends RefCounted
 class_name MCPHttpConnectionState
 
+const WriteBuffer = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_write_buffer.gd")
+
 var _clients: Array[StreamPeerTCP] = []
 var _pending_data: Dictionary = {}
 var _processing_clients: Dictionary = {}
@@ -117,12 +119,13 @@ func clear_pending_data(client: StreamPeerTCP) -> void:
 	_pending_data.erase(client)
 
 
-func mark_sse_streaming(client: StreamPeerTCP, session_id: String = "", next_event_index: int = 0) -> void:
+func mark_sse_streaming(client: StreamPeerTCP, session_id: String = "", next_event_index: int = 0, replay_end: int = 0) -> void:
 	if not _client_states.has(client):
 		return
 	var state: Dictionary = _client_states.get(client, {})
 	var now := _now_unix()
 	state["transport_mode"] = "sse"
+	state["sse_replay_end"] = replay_end
 	state["sse_session_id"] = session_id.strip_edges()
 	state["sse_next_event_index"] = max(next_event_index, 0)
 	state["last_seen_at_unix"] = now
@@ -158,6 +161,11 @@ func get_sse_session_id(client: StreamPeerTCP) -> String:
 	return str(state.get("sse_session_id", ""))
 
 
+func has_pending_replay(client: StreamPeerTCP) -> bool:
+	var state: Dictionary = _client_states.get(client, {})
+	return int(state.get("sse_next_event_index", 0)) < int(state.get("sse_replay_end", 0))
+
+
 func get_sse_next_event_index(client: StreamPeerTCP) -> int:
 	if not _client_states.has(client):
 		return 0
@@ -184,7 +192,13 @@ func mark_sse_heartbeat(client: StreamPeerTCP) -> void:
 	_client_states[client] = state
 
 
+func mark_response_sent(client: StreamPeerTCP) -> void:
+	if _client_states.has(client):
+		_client_states[client]["last_seen_at_unix"] = _now_unix()
+
+
 func remove_client(client: StreamPeerTCP) -> void:
+	WriteBuffer.cancel(client)
 	_archive_client_session(client)
 	_clients.erase(client)
 	_pending_data.erase(client)
@@ -206,6 +220,7 @@ func disconnect_sse_session(session_id: String) -> int:
 		if str(state.get("sse_session_id", "")) != normalized_session:
 			continue
 		if client != null:
+			WriteBuffer.cancel(client)
 			_archive_client_session(client)
 			client.disconnect_from_host()
 		_clients.erase(client)
@@ -219,6 +234,7 @@ func disconnect_sse_session(session_id: String) -> int:
 func disconnect_all_clients() -> void:
 	for client in _clients:
 		if client != null:
+			WriteBuffer.cancel(client)
 			_archive_client_session(client)
 			client.disconnect_from_host()
 	_clients.clear()

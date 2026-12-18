@@ -4,7 +4,16 @@ class_name MCPHttpSseEventQueue
 
 const SSE_RETRY_MS := 1000
 const MAX_EVENTS_PER_SESSION := 32
+const DELIVERY_BYTES := 256 * 1024
+const WriteBuffer = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_write_buffer.gd")
+# Reserve space for the HTTP envelope on a finite response or replay.
+const ENVELOPE_ALLOWANCE := 64 * 1024
 const MAX_SESSIONS := 64
+
+var _max_event_bytes := WriteBuffer.MAX_PACKET_BYTES - ENVELOPE_ALLOWANCE
+var _max_history_bytes := 64 * 1024 * 1024
+var _history_bytes := 0
+var _event_sizes: Dictionary = {}
 
 var _event_logs: Dictionary = {}
 var _event_counters: Dictionary = {}
@@ -16,6 +25,8 @@ var _session_access_order: Array[String] = []
 
 
 func dispose() -> void:
+	_history_bytes = 0
+	_event_sizes.clear()
 	_event_logs.clear()
 	_event_counters.clear()
 	_event_base_indices.clear()
@@ -27,26 +38,53 @@ func dispose() -> void:
 
 func append_event(session_id: String, event_name: String, payload: Variant, id_prefix: String = "streamable-http") -> Dictionary:
 	var normalized_session := _normalize_session_id(session_id)
-	_touch_session(normalized_session)
-	_issued_sessions[normalized_session] = true
-	_terminated_sessions.erase(normalized_session)
-	_remember_session_id_prefix(normalized_session, id_prefix)
-	var event_id := _build_event_id(normalized_session, id_prefix)
+	var next_counter := int(_event_counters.get(normalized_session, 0)) + 1
+	var event_id := _build_event_id(normalized_session, id_prefix, next_counter)
 	var event := {
 		"id": event_id,
 		"event": event_name if not event_name.strip_edges().is_empty() else "message",
 		"retry": SSE_RETRY_MS,
 		"data": _duplicate_event_payload(payload)
 	}
+	var byte_count := format_events([event]).to_utf8_buffer().size()
+	if byte_count > mini(_max_history_bytes, _max_event_bytes) or not WriteBuffer.can_admit(byte_count + ENVELOPE_ALLOWANCE):
+		return {}
+	_touch_session(normalized_session)
+	_issued_sessions[normalized_session] = true
+	_terminated_sessions.erase(normalized_session)
+	_remember_session_id_prefix(normalized_session, id_prefix)
+	_event_counters[normalized_session] = next_counter
 	var log := _log_ref_for_session(normalized_session)
+	if log.size() >= MAX_EVENTS_PER_SESSION:
+		_drop_oldest(normalized_session)
+	_reserve_history(byte_count)
+	if not _event_sizes.has(normalized_session):
+		_event_sizes[normalized_session] = []
+	_event_sizes[normalized_session].append(byte_count)
+	_history_bytes += byte_count
 	log.append(event)
-	var base_index := int(_event_base_indices.get(normalized_session, 0))
-	while log.size() > MAX_EVENTS_PER_SESSION:
-		log.pop_front()
-		base_index += 1
-	_event_logs[normalized_session] = log
-	_event_base_indices[normalized_session] = base_index
 	return event.duplicate(true)
+
+
+func _reserve_history(byte_count: int) -> void:
+	for session in _session_access_order:
+		while _history_bytes + byte_count > _max_history_bytes and not _log_ref_for_session(session, false).is_empty():
+			_drop_oldest(session)
+		if _history_bytes + byte_count <= _max_history_bytes:
+			return
+
+
+func _drop_oldest(session: String) -> void:
+	_event_logs[session].pop_front()
+	_history_bytes -= int(_event_sizes[session].pop_front())
+	_event_base_indices[session] = int(_event_base_indices.get(session, 0)) + 1
+
+
+func _forget_history(session: String) -> void:
+	for size in _event_sizes.get(session, []):
+		_history_bytes -= int(size)
+	_event_sizes.erase(session)
+	_event_logs.erase(session)
 
 
 func remember_session(session_id: String) -> void:
@@ -60,7 +98,7 @@ func terminate_session(session_id: String) -> Dictionary:
 	var normalized_session := _normalize_session_id(session_id)
 	var had_history := _event_logs.has(normalized_session)
 	var event_count_before := event_count(normalized_session)
-	_event_logs.erase(normalized_session)
+	_forget_history(normalized_session)
 	_event_counters.erase(normalized_session)
 	_event_base_indices.erase(normalized_session)
 	_session_id_prefixes.erase(normalized_session)
@@ -95,12 +133,27 @@ func events_after_cursor(session_id: String, last_event_id: String) -> Array:
 	for index in range(log.size()):
 		var event = log[index]
 		if event is Dictionary and str((event as Dictionary).get("id", "")) == cursor:
-			return (log.slice(index + 1) as Array).duplicate(true)
+			return _delivery_slice(_normalize_session_id(session_id), log, index + 1)
 	return []
 
 
 func events_since_index(session_id: String, start_index: int) -> Array:
-	return events_since_index_with_cursor(session_id, start_index).get("events", [])
+	var session := _normalize_session_id(session_id)
+	var log := _log_ref_for_session(session, false)
+	var start := clampi(start_index - int(_event_base_indices.get(session, 0)), 0, log.size())
+	return log.slice(start, log.size(), 1, true)
+
+
+func _delivery_slice(session: String, log: Array, start: int) -> Array:
+	var sizes: Array = _event_sizes.get(session, [])
+	var end := start
+	var total := 0
+	while end < log.size():
+		total += int(sizes[end])
+		if total > DELIVERY_BYTES and end > start:
+			break
+		end += 1
+	return log.slice(start, end, 1, true)
 
 
 func events_since_index_with_cursor(session_id: String, start_index: int) -> Dictionary:
@@ -109,9 +162,10 @@ func events_since_index_with_cursor(session_id: String, start_index: int) -> Dic
 	var base_index := int(_event_base_indices.get(normalized_session, 0))
 	var end_index := base_index + log.size()
 	var bounded_start: int = clamp(start_index, base_index, end_index)
+	var events := _delivery_slice(normalized_session, log, bounded_start - base_index)
 	return {
-		"events": (log.slice(bounded_start - base_index) as Array).duplicate(true),
-		"next_index": end_index,
+		"events": events,
+		"next_index": bounded_start + events.size(),
 		"start_index": bounded_start,
 		"base_index": base_index
 	}
@@ -172,20 +226,36 @@ func resume_status(session_id: String, last_event_id: String) -> Dictionary:
 
 
 func format_events(events: Array) -> String:
+	return format_prefix(events, 0).body
+
+
+static func format_prefix(events: Array, budget: int = DELIVERY_BYTES) -> Dictionary:
 	var body := ""
+	var size := 0
+	var count := 0
 	for event in events:
 		if not (event is Dictionary):
+			count += 1
 			continue
-		body += "id: %s\nretry: %d\nevent: %s\ndata: %s\n\n" % [
+		var frame := "id: %s\nretry: %d\nevent: %s\ndata: %s\n\n" % [
 			str((event as Dictionary).get("id", "")),
 			int((event as Dictionary).get("retry", SSE_RETRY_MS)),
 			str((event as Dictionary).get("event", "message")),
 			_format_event_data((event as Dictionary).get("data", {}))
 		]
-	return body
+		# Preserve event boundaries. A single larger event can use several socket slices.
+		if budget > 0:
+			size += frame.to_utf8_buffer().size()
+			if size > budget and not body.is_empty():
+				break
+		body += frame
+		count += 1
+		if budget > 0 and size >= budget:
+			break
+	return {"body": body, "count": count}
 
 
-func _format_event_data(data: Variant) -> String:
+static func _format_event_data(data: Variant) -> String:
 	if data is String:
 		return str(data)
 	return JSON.stringify(data)
@@ -215,7 +285,7 @@ func _touch_session(session_id: String) -> void:
 	_session_access_order.append(session_id)
 	while _session_access_order.size() > MAX_SESSIONS:
 		var evicted_session := _session_access_order.pop_front()
-		_event_logs.erase(evicted_session)
+		_forget_history(evicted_session)
 		_event_counters.erase(evicted_session)
 		_event_base_indices.erase(evicted_session)
 		_session_id_prefixes.erase(evicted_session)
@@ -223,9 +293,7 @@ func _touch_session(session_id: String) -> void:
 		_terminated_sessions.erase(evicted_session)
 
 
-func _build_event_id(session_id: String, id_prefix: String) -> String:
-	var next_counter := int(_event_counters.get(session_id, 0)) + 1
-	_event_counters[session_id] = next_counter
+func _build_event_id(session_id: String, id_prefix: String, next_counter: int) -> String:
 	return "%s-%s-%d" % [
 		_sanitize_sse_token(id_prefix),
 		_sanitize_sse_token(session_id),

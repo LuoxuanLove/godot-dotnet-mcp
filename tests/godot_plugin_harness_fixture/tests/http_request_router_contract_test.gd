@@ -133,6 +133,43 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	context.handle_editor_lifecycle_post_request = Callable(callbacks, "handle_editor_lifecycle_post_request")
 	context.build_cors_response = Callable(callbacks, "build_cors_response")
 	router.configure(context)
+	var replay_queue = router.get("_sse_event_queue")
+	var cursor: Dictionary = replay_queue.append_event("large-replay", "message", "seed")
+	var original_limit: int = replay_queue._max_event_bytes
+	replay_queue._max_event_bytes = 128
+	if not replay_queue.append_event("large-replay", "message", "字".repeat(256)).is_empty():
+		return _failure("Unsuitable replay events must be rejected before entering history.")
+	var rejection: Dictionary = router._build_mcp_post_sse_response({"mcp-session-id": "large-replay"}, {"jsonrpc": "2.0", "id": 921, "result": "x".repeat(256)})
+	if rejection.get("id") != 921 or not rejection.has("error") or replay_queue.event_count("large-replay") != 1:
+		return _failure("Rejected events must preserve the request ID and leave history unchanged.")
+	replay_queue._max_event_bytes = original_limit
+	var limited = replay_queue.get_script().new()
+	limited._max_history_bytes = 240
+	limited.append_event("one", "message", "x".repeat(90))
+	limited.append_event("two", "message", "x".repeat(90))
+	if limited._history_bytes > 240 or limited.events_since_index_with_cursor("one", 0).start_index != 1 or limited.events_since_index("two", 0).size() != 1:
+		return _failure("The shared replay byte budget must evict old entries and advance base cursors.")
+	limited.terminate_session("two")
+	if limited._history_bytes != 0:
+		return _failure("Session termination must return replay capacity.")
+	limited._max_history_bytes = 5300
+	limited.append_event("B", "message", "x".repeat(100))
+	for _index in range(33):
+		limited.append_event("A", "message", "x".repeat(100))
+	if limited.events_since_index("B", 0).size() != 1:
+		return _failure("Per-session rollover must reclaim bytes before evicting another session.")
+	replay_queue.append_event("large-replay", "message", "字".repeat(60000))
+	replay_queue.append_event("large-replay", "message", "文".repeat(60000))
+	var opening: Dictionary = router._build_mcp_sse_stream_response({"mcp-session-id": "large-replay", "last-event-id": cursor.id})
+	if opening.get("_sse_replay_end") != 3:
+		return _failure("A split opening must preserve the requested replay end across peer EOF.")
+	if replay_queue.events_after_cursor("large-replay", cursor.id).size() != 1 or replay_queue.events_since_index_with_cursor("large-replay", 1).next_index != 2:
+		return _failure("Opening and live streams must copy just the selected event prefix.")
+	if opening._sse_next_event_index != 2 or not opening._raw_body.contains("字") or opening._raw_body.contains("文"):
+		return _failure("Reconnect must send only the complete events within the UTF-8 delivery budget.")
+	var remaining_events: Array = replay_queue.events_since_index("large-replay", opening._sse_next_event_index)
+	if remaining_events.size() != 1 or not remaining_events[0].data.contains("文"):
+		return _failure("Remaining replay events must continue at the first unsent cursor.")
 	router.set_allowed_cors_origins(["http://localhost:5173"])
 	router.set_allowed_hosts(["10.0.0.8"])
 
