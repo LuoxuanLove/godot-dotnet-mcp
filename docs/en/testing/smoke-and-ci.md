@@ -147,7 +147,7 @@ If the local machine does not have Godot or another required environment, the PR
 dotnet run --project .\tests\godot_plugin_harness\GodotPluginHarness.csproj -c Release -- --godot-path "<Godot Path>"
 ```
 
-To reproduce the CI required subset, run the script entry point directly. The script batches the normal headless cases into one batch and runs the few isolated headless cases and the editor probe case separately:
+To reproduce the CI subset, run the script below. Each process gets up to 45 ordinary cases and a 120-second deadline. The log identifies positions in the filtered manifest. Godot executes selected cases in script discovery order. Isolated cases and editor probes each run separately.
 
 ```powershell
 .\scripts\test_plugin_side_roslyn.ps1 -GodotPath "<Godot Path>"

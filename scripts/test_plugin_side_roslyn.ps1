@@ -681,7 +681,7 @@ try {
             $last = [Math]::Min($start + $batchSize, $requiredHeadlessCases.Count) - 1
             $cases = @($requiredHeadlessCases[$start..$last])
             $number = 1 + $start / $batchSize
-            $description = "Required headless batch $number/$batchCount ($($cases[0]) to $($cases[-1]))"
+            $description = "Required headless batch $number/$batchCount (filtered manifest positions $($start + 1)-$($last + 1))"
             $headlessResult = Invoke-Harness -Description $description -ExtraArgs @("--keep-stage-root", "--cases", (Format-CaseList -Cases $cases))
             Assert-HarnessResults -HarnessJson $headlessResult.Json -ExpectedCases $cases -Description $description
             $TimingRecords.Add((New-TimingRecord -Name $description -Duration $headlessResult.Duration -CaseTimings (Get-CaseTimingRecords -HarnessJson $headlessResult.Json)))
