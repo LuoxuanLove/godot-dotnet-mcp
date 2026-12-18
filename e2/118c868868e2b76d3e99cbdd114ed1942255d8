@@ -1,0 +1,49 @@
+addons/godot_dotnet_mcp/localization/locale_ru.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 40
+tests/godot_plugin_harness_fixture/tests/home_tab_localization_contract_test.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 32-37
+addons/godot_dotnet_mcp/localization/locale_de.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 34
+addons/godot_dotnet_mcp/localization/locale_pt.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 34
+addons/godot_dotnet_mcp/localization/locale_en.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 42
+addons/godot_dotnet_mcp/localization/locale_fr.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 34
+addons/godot_dotnet_mcp/localization/localization_service.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 157,186,193
+addons/godot_dotnet_mcp/ui/server_tab_model_projection.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 40,166,257
+addons/godot_dotnet_mcp/localization/locale_ja.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 34
+addons/godot_dotnet_mcp/ui/settings_tab_model_projection.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 549
+addons/godot_dotnet_mcp/localization/locale_es.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 34
+addons/godot_dotnet_mcp/localization/locale_zh_cn.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 36
+addons/godot_dotnet_mcp/localization/locale_zh_tw.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 33
+addons/godot_dotnet_mcp/localization/locale_ko.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 39
+tests/godot_plugin_harness_fixture/tests/settings_tab_model_projection_contract_test.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 62-64
+tests/godot_plugin_harness_fixture/tests/server_tab_model_projection_contract_test.gd
+  s_8f17038b33b01e::t_d0c983fd17af98 55,74-75,137,149-150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e2118c868868e2b76d3e99cbdd114ed1942255d8",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
