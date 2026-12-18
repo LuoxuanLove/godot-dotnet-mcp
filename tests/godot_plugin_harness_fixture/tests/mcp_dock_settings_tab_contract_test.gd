@@ -1,11 +1,14 @@
 extends RefCounted
 
 const MCPDockScene = preload("res://addons/godot_dotnet_mcp/ui/mcp_dock.tscn")
+const LocaleDe = preload("res://addons/godot_dotnet_mcp/localization/locale_de.gd")
 
 var _instance: VBoxContainer = null
 
 
 class FakeLocalization extends RefCounted:
+	var overrides: Dictionary = {}
+
 	const TEXTS := {
 		"title": "Godot .NET MCP",
 		"status_running": "Running",
@@ -90,7 +93,7 @@ class FakeLocalization extends RefCounted:
 	}
 
 	func get_text(key: String) -> String:
-		return str(TEXTS.get(key, key))
+		return str(overrides.get(key, TEXTS.get(key, key)))
 
 	func get_available_language_codes() -> Array:
 		return ["en"]
@@ -162,15 +165,46 @@ func run_case(tree: SceneTree) -> Dictionary:
 		return _failure("Home tab should not keep persistent SettingsCard controls.")
 	_instance.size = Vector2(280, 700)
 	_instance.call("_apply_tab_titles", {"localization": FakeLocalization.new()})
+	await tree.process_frame
+	await tree.process_frame
 	_instance.call("_update_navigation_layout")
 	var selector := _instance.get_node("PageSelector") as OptionButton
 	if not selector.visible or tab_container.tabs_visible or selector.item_count != 6:
 		return _failure("A narrow Dock must expose all six pages through its native selector.")
+	var page_popup := selector.get_popup()
+	page_popup.popup(Rect2i(0, 0, 200, 180))
+	page_popup.set_focused_item(3)
+	_instance.apply_model({"localization": FakeLocalization.new(), "editor_scale": 1.0, "current_tab": 0, "stats": {"requests_total": 1}})
+	if not page_popup.visible or page_popup.get_focused_item() != 3:
+		return _failure("A same-title model refresh must preserve keyboard focus in the open page selector.")
+	page_popup.hide()
 	_instance.size = Vector2(1200, 700)
+	await tree.process_frame
+	await tree.process_frame
 	_instance.call("_update_navigation_layout")
 	if selector.visible or not tab_container.tabs_visible:
 		return _failure("Wide Docks must restore the ordinary native tab bar.")
+	var tab_background := StyleBoxEmpty.new()
+	tab_background.content_margin_left = 35
+	tab_background.content_margin_right = 55
+	tab_container.add_theme_stylebox_override("tabbar_background", tab_background)
+	tab_container.add_theme_constant_override("side_margin", 30)
+	var tab_bar := tab_container.get_tab_bar()
+	tab_bar.add_theme_constant_override("tab_separation", 7)
+	for navigation_width in [280, 420, 560, 700, 900, 1200]:
+		_instance.size = Vector2(navigation_width, 700)
+		await tree.process_frame
+		await tree.process_frame
+		if tab_container.tabs_visible and (tab_bar.get_offset_buttons_visible() or tab_bar.get_tab_offset() != 0):
+			return _failure("Expanded navigation must display every tab under themed margins and separation.")
+		if selector.visible == tab_container.tabs_visible:
+			return _failure("Exactly one native page navigation control must be visible after resizing.")
+	tab_container.remove_theme_stylebox_override("tabbar_background")
+	tab_container.remove_theme_constant_override("side_margin")
+	tab_bar.remove_theme_constant_override("tab_separation")
 	_instance.size = Vector2(280, 700)
+	await tree.process_frame
+	await tree.process_frame
 	_instance.call("_update_navigation_layout")
 	selector.item_selected.emit(2)
 	if tab_container.current_tab != 2:
@@ -348,24 +382,34 @@ func run_case(tree: SceneTree) -> Dictionary:
 	if recorder.update_source != "custom_branch" or recorder.update_custom_branch != "feature/dock" or recorder.update_interaction_refresh_count != 0 or recorder.update_check_count != 1 or recorder.update_apply_count != 1 or recorder.update_switch_kind.is_empty() or recorder.update_switch_ref.is_empty():
 		return _failure("Settings tab Check should route through MCP Dock only when the explicit button is pressed, while Switch routes from table rows.")
 
+	var german_localization := FakeLocalization.new()
+	german_localization.overrides = LocaleDe.TRANSLATIONS
 	for scale in [1.0, 1.5, 2.0]:
-		for width in [280.0, 360.0, 560.0]:
+		for width in [560.0, 360.0, 280.0]:
 			var home_model: Dictionary = _instance.get("_last_model").duplicate()
 			home_model.current_tab = 0
 			home_model.editor_scale = scale
+			home_model.localization = german_localization
+			home_model.self_diagnostics = {"status": "warning", "active_incident_count": 1, "summary": "Test warning"}
 			_instance.apply_model(home_model)
 			_instance.size = Vector2(width * scale, 900 * scale)
 			await tree.process_frame
 			await tree.process_frame
 			server_tab.call("_apply_responsive_layout")
+			await tree.process_frame
+			await tree.process_frame
+			if _instance.size.x > width * scale + 1:
+				return _failure("Home must shrink to the requested Dock width after a wide-to-narrow transition.")
 			var status_row := server_tab.find_child("ServerStateRow", true, false) as BoxContainer
 			var actions := server_tab.find_child("OverviewButtons", true, false) as BoxContainer
 			var diagnostics := server_tab.find_child("SelfDiagnosticsHeader", true, false) as BoxContainer
-			var narrow: bool = server_tab.get("_content").size.x < 360 * scale
+			var narrow: bool = width < 360
 			if status_row.vertical != narrow or actions.vertical != narrow or diagnostics.vertical != narrow:
 				return _failure("Home forms and actions must share the ultra-narrow breakpoint at every editor scale.")
 			if narrow and (server_tab.find_child("ServerStateTitle", true, false) as Label).custom_minimum_size.x != 0:
 				return _failure("Stacked Home values must not reserve a horizontal label column.")
+			if narrow and server_tab.get("_content").size.x > server_tab.size.x + 1:
+				return _failure("Stacked Home content must fit the viewport with a long localized warning header.")
 
 	return {"name": "mcp_dock_settings_tab_contracts", "success": true, "error": ""}
 

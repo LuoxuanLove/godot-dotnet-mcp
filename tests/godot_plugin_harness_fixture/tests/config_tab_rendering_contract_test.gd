@@ -170,22 +170,15 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var content_panel := _find_content_panel_for_copy_button(copy_button)
 	if content_panel == null:
 		return _failure("Config tab copy button should be anchored inside the generated content panel.")
-	var content_panel_ref: WeakRef = weakref(content_panel)
-	var copy_button_ref: WeakRef = weakref(copy_button)
-	_instance.call("_hide_content_copy_button_if_outside", content_panel_ref, copy_button_ref, true)
 	if not copy_button.visible or copy_button.focus_mode != Control.FOCUS_ALL:
 		return _failure("Config copy must remain visible and keyboard focusable outside the content panel.")
-	_instance.call("_show_content_copy_button", copy_button_ref)
-	if not copy_button.visible:
-		return _failure("Config tab content copy button should become visible while the mouse hovers inside the content panel.")
-	_instance.call("_show_content_copy_button", copy_button_ref)
-	if not copy_button.visible:
-		return _failure("Config tab content copy button should remain visible while hover state is refreshed.")
-	_instance.call("_hide_content_copy_button_if_outside", content_panel_ref, copy_button_ref, true)
+	content_panel.mouse_exited.emit()
+	copy_button.mouse_exited.emit()
+	await tree.process_frame
 	if not copy_button.visible:
 		return _failure("Config copy must remain discoverable after the pointer leaves.")
 	if copy_button.mouse_filter != Control.MOUSE_FILTER_PASS:
-		return _failure("Config tab content copy button should receive clicks without breaking parent hover state.")
+		return _failure("Config tab content copy button should pass pointer input to the content panel.")
 	_instance.apply_model(base_model)
 	await tree.process_frame
 	await tree.process_frame
@@ -193,7 +186,6 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var same_model_copy_button = _find_button(same_model_desktop_clients.get_child(0).find_children("*", "Button", true, false), "Copy")
 	if same_model_copy_button != copy_button:
 		return _failure("Config tab should not rebuild client cards when the rendered model signature is unchanged.")
-	_instance.call("_show_content_copy_button", copy_button_ref)
 	var changed_model: Dictionary = base_model.duplicate(true)
 	changed_model["desktop_clients"][0]["install_status_text"] = "Installed to\nC:/Users/Test/AppData/Roaming/Cursor/User/changed-mcp.json"
 	_instance.apply_model(changed_model)
@@ -206,8 +198,8 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var rebuilt_content_panel := _find_content_panel_for_copy_button(rebuilt_copy_button)
 	if rebuilt_content_panel == null:
 		return _failure("Config tab rebuilt copy button should stay anchored inside the generated content panel.")
-	if not rebuilt_copy_button.visible:
-		return _failure("Config tab content copy button should preserve hover visibility across a rendered model rebuild.")
+	if not rebuilt_copy_button.visible or rebuilt_copy_button.focus_mode != Control.FOCUS_ALL:
+		return _failure("Config copy must remain visible and keyboard focusable after a rendered model rebuild.")
 
 	_instance.apply_model(base_model)
 	await tree.process_frame

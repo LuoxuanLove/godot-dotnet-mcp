@@ -1,6 +1,6 @@
 # Dock UI 스타일 가이드
 
-탭 이름이 맞지 않으면 모든 페이지를 포함하는 기본 OptionButton을 사용합니다. 설정 복사는 키보드로 접근할 수 있으며 카탈로그 선택 행은 Enter로 미리보기, Shift+F10 또는 메뉴 키로 작업을 엽니다.
+탭 제목이 표시 영역에 들어가지 않으면 모든 페이지를 포함하는 네이티브 OptionButton을 사용합니다. 설정 복사는 키보드로 접근할 수 있으며 카탈로그 선택 행은 Enter로 미리보기, Shift+F10 또는 메뉴 키로 작업을 엽니다.
 
 이 문서는 Godot .NET MCP의 모든 Dock 페이지에 적용되는 공통 visual / interaction contract입니다. 새 페이지와 기존 페이지의 중요한 변경은 editor limitation을 기록하고 focused test로 보호하는 경우를 제외하면 이 규칙을 따라야 합니다.
 

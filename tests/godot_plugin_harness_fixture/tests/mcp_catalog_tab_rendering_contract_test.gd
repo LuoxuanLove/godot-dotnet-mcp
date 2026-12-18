@@ -172,6 +172,11 @@ func run_case(tree: SceneTree) -> Dictionary:
 	resources_tab.call("_on_tree_gui_input", preview_key)
 	if recorder.preview_id != "godot-dotnet-mcp://guides/index":
 		return _failure("Enter must preview the selected resource.")
+	recorder.preview_id = ""
+	preview_key.keycode = KEY_KP_ENTER
+	resources_tab.call("_on_tree_gui_input", preview_key)
+	if recorder.preview_id != "godot-dotnet-mcp://guides/index":
+		return _failure("Keypad Enter must preview the selected resource.")
 	if not _invoke_context_action(resources_tab, "resource", "godot-dotnet-mcp://guides/index", CTX_PREVIEW):
 		return _failure("Resource rows should expose Preview through the Tree context menu.")
 	if recorder.preview_kind != "resource" or recorder.preview_id != "godot-dotnet-mcp://guides/index":

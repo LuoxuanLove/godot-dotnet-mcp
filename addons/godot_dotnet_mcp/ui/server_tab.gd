@@ -254,9 +254,7 @@ func _apply_responsive_layout() -> void:
 	if _content == null:
 		return
 
-	var available_width: float = _content.size.x
-	if available_width <= 0.0:
-		available_width = size.x
+	var available_width: float = size.x
 	if available_width <= 0.0:
 		return
 	var scale: float = _current_scale if _current_scale > 0.0 else 1.0
@@ -316,6 +314,7 @@ func _apply_responsive_layout() -> void:
 	var status_titles = [_server_state_title, _endpoint_title, _connections_title, _requests_title, _last_request_title]
 	for title_label in status_titles:
 		title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		title_label.custom_minimum_size.x = 0.0 if ultra_narrow_layout else label_width
 
 	for value_label in [_state_value, _endpoint_value, _connections_value, _requests_value, _last_request_value]:

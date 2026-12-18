@@ -345,7 +345,7 @@ func _on_tree_gui_input(event: InputEvent) -> void:
 				_show_tree_context_menu(item, _get_tree_context_menu_screen_position(rect.get_center()))
 				get_viewport().set_input_as_handled()
 				return
-			if item != null and key_event.keycode == KEY_ENTER and _is_entry_item(item):
+			if item != null and key_event.keycode in [KEY_ENTER, KEY_KP_ENTER] and _is_entry_item(item):
 				_apply_selection_from_item(item)
 				_emit_preview_for_selection()
 				get_viewport().set_input_as_handled()
