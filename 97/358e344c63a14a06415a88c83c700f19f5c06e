@@ -1,0 +1,37 @@
+addons/godot_dotnet_mcp/tools/core/tool_loader_reload_service.gd
+  s_8f17038b33b01e::t_bb27e74830f3de 114-116,118-120
+tests/godot_plugin_harness_fixture/tests/tool_loader_reload_service_contract_test.gd
+  s_8f17038b33b01e::t_22eee2aefe3e04 208-219
+docs/ja/プロセス/リリースノート/リリースノート-v2.0.0.md
+  s_8f17038b33b01e::t_0ca4ff7d395267 59-60
+docs/ja/変更履歴.md
+  s_8f17038b33b01e::t_cd469e60c576ef 24
+docs/ko/변경-로그.md
+  s_8f17038b33b01e::t_cd469e60c576ef 24
+docs/zh-CN/流程/发布说明/发布说明-v2.0.0.md
+  s_8f17038b33b01e::t_0ca4ff7d395267 59-60
+docs/en/process/release-notes/release-notes-v2.0.0.md
+  s_8f17038b33b01e::t_0ca4ff7d395267 59-60
+docs/zh-CN/变更日志.md
+  s_8f17038b33b01e::t_cd469e60c576ef 25
+docs/ko/프로세스/릴리스-노트/릴리스-노트-v2.0.0.md
+  s_8f17038b33b01e::t_0ca4ff7d395267 59-60
+docs/en/CHANGELOG.md
+  s_8f17038b33b01e::t_cd469e60c576ef 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "97358e344c63a14a06415a88c83c700f19f5c06e",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
