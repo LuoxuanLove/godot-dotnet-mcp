@@ -8,8 +8,9 @@ const MAX_TIMEOUT_MS := 30000
 const DEFAULT_SESSION_ID := "default"
 const MAX_SESSIONS := 8
 const MAX_MESSAGES_PER_SESSION := 200
-const MAX_BUFFER_BYTES := 1048576
 const MAX_FRAME_BYTES := 1048576
+const MAX_HEADER_BYTES := 64 * 1024
+const MAX_BUFFER_BYTES := MAX_FRAME_BYTES + MAX_HEADER_BYTES
 const IO_SLICE_BYTES := 64 * 1024
 const MAX_FRAMES_PER_TICK := 32
 const MAX_BREAKPOINT_SOURCES := 512
@@ -93,6 +94,8 @@ func execute(tool_name: String, args: Dictionary) -> Dictionary:
 		"set_settings":
 			return _set_settings(args)
 		"list_breakpoints":
+			if _active_requests.has(_session_id(args)):
+				return _session_state_error(_session_id(args), "idle", tr("DAP session is busy"))
 			return _success(_breakpoint_list_data(_session_id(args)))
 		_:
 			return _error("DAP action requires asynchronous execution", {"error_type": "dap_async_required"})
@@ -104,13 +107,13 @@ func execute_async(tool_name: String, args: Dictionary) -> Dictionary:
 	var timeout_error := _timeout_limit_error(args)
 	if not timeout_error.is_empty():
 		return timeout_error
-	if str(args.get("action", "")) in ["status", "get_settings", "set_settings", "list_breakpoints"]:
+	if str(args.get("action", "")) in ["status", "get_settings", "set_settings"]:
 		return execute(tool_name, args)
 	var session_id := _session_id(args)
 	if _active_requests.has(session_id):
-		return _session_state_error(session_id, "idle", "DAP session is busy")
+		return _session_state_error(session_id, "idle", tr("DAP session is busy"))
 	if _active_requests.size() >= MAX_SESSIONS:
-		return _dap_limit_error("Too many concurrent DAP requests", session_id, "requests", _active_requests.size() + 1, MAX_SESSIONS)
+		return _dap_limit_error(tr("Too many concurrent DAP requests"), session_id, "requests", _active_requests.size() + 1, MAX_SESSIONS)
 	_active_requests[session_id] = true
 	var session_args := args.duplicate()
 	session_args["session_id"] = session_id
@@ -121,6 +124,8 @@ func execute_async(tool_name: String, args: Dictionary) -> Dictionary:
 
 func _execute_session_action(args: Dictionary) -> Dictionary:
 	match str(args.get("action", "")):
+		"list_breakpoints":
+			return _success(_breakpoint_list_data(_session_id(args)))
 		"initialize":
 			return await _initialize(args)
 		"launch":
@@ -277,12 +282,10 @@ func _collect_output(args: Dictionary) -> Dictionary:
 	if not bool(session_result.get("success", false)):
 		return session_result
 	var session: Dictionary = session_result.get("session", {})
-	var message_start := (session.get("messages", []) as Array).size()
-	var read_result := await _read_messages(session, _timeout_ms(args))
+	var new_messages: Array = []
+	var read_result := await _read_messages(session, _timeout_ms(args), -1, new_messages)
 	if not bool(read_result.get("success", true)):
 		return read_result
-	var messages: Array = (session.get("messages", []) as Array).duplicate(true)
-	var new_messages := messages.slice(message_start)
 	var outputs: Array[Dictionary] = []
 	for message in new_messages:
 		if str(message.get("type", "")) == "event" and str(message.get("event", "")) == "output":
@@ -393,10 +396,35 @@ func _connect(args: Dictionary) -> Dictionary:
 	return _error("DAP endpoint unavailable", _dap_unavailable_data(args, "timeout"))
 
 
+func _remaining_request_budget(value: Variant, remaining: int, depth: int = 0) -> int:
+	if depth > 32 or remaining <= 0:
+		return -1
+	if value is String or value is StringName:
+		return remaining - str(value).length() - 2
+	if value is Array or value is Dictionary:
+		if value.size() > 16384 or value.size() > remaining:
+			return -1
+		remaining -= 2
+		for item in value:
+			if value is Dictionary:
+				remaining = _remaining_request_budget(item, remaining - 1, depth + 1)
+				remaining = _remaining_request_budget(value[item], remaining - 1, depth + 1)
+			else:
+				remaining = _remaining_request_budget(item, remaining - 1, depth + 1)
+			if remaining < 0:
+				return -1
+		return remaining
+	return remaining - 1
+
+
 func _write_request(session: Dictionary, request: Dictionary, deadline: int) -> Dictionary:
 	var peer: StreamPeerTCP = session.get("peer")
+	if _remaining_request_budget(request, MAX_FRAME_BYTES) < 0:
+		return _error(tr("DAP request exceeds the supported size or nesting limit"), {"error_type": "dap_limit_exceeded", "limit": MAX_FRAME_BYTES})
 	var body := JSON.stringify(request)
 	var body_bytes := body.to_utf8_buffer()
+	if body_bytes.size() > MAX_FRAME_BYTES:
+		return _dap_limit_error(tr("DAP request exceeds the maximum size"), session.id, "frame_bytes", body_bytes.size(), MAX_FRAME_BYTES)
 	var frame := PackedByteArray()
 	frame.append_array(("Content-Length: %d\r\n\r\n" % body_bytes.size()).to_utf8_buffer())
 	frame.append_array(body_bytes)
@@ -405,19 +433,19 @@ func _write_request(session: Dictionary, request: Dictionary, deadline: int) -> 
 		peer.poll()
 		if Time.get_ticks_msec() >= deadline:
 			_close_session(str(session.get("id", "")))
-			return _error("DAP write timed out", {"error_type": "dap_timeout", "command": request.command})
+			return _error(tr("DAP write timed out"), {"error_type": "dap_timeout", "command": request.command})
 		var end := mini(offset + IO_SLICE_BYTES, frame.size())
 		var write := peer.put_partial_data(frame.slice(offset, end))
 		if write[0] != OK:
 			_close_session(str(session.get("id", "")))
-			return _error("Failed to write DAP request", {"error_type": "dap_write_failed", "command": request.command, "code": write[0]})
+			return _error(tr("Failed to write DAP request"), {"error_type": "dap_write_failed", "command": request.command, "code": write[0]})
 		offset += int(write[1])
 		if offset < frame.size():
 			await _wait_frame()
 	return _success({})
 
 
-func _read_messages(session: Dictionary, timeout_ms: int, request_seq: int = -1) -> Dictionary:
+func _read_messages(session: Dictionary, timeout_ms: int, request_seq: int = -1, collected: Variant = null) -> Dictionary:
 	var peer: StreamPeerTCP = session.get("peer")
 	var buffer: PackedByteArray = session.get("buffer", PackedByteArray())
 	var messages: Array = session.get("messages", [])
@@ -432,15 +460,16 @@ func _read_messages(session: Dictionary, timeout_ms: int, request_seq: int = -1)
 			if available == 0:
 				await _wait_frame()
 				continue
-			var packet := peer.get_partial_data(mini(available, IO_SLICE_BYTES))
+			var capacity := MAX_BUFFER_BYTES - buffer.size()
+			if capacity <= 0:
+				_close_session(session.id)
+				return _dap_limit_error(tr("DAP buffer exceeded maximum size"), session.id, "buffer_bytes", buffer.size(), MAX_BUFFER_BYTES)
+			var packet := peer.get_partial_data(mini(available, mini(capacity, IO_SLICE_BYTES)))
 			if packet[0] != OK:
 				_close_session(session.id)
-				return _error("DAP read failed", {"error_type": "dap_read_failed", "code": packet[0]})
+				return _error(tr("DAP read failed"), {"error_type": "dap_unavailable", "code": packet[0]})
 			buffer.append_array(packet[1])
-			if buffer.size() > MAX_BUFFER_BYTES:
-				_close_session(session.id)
-				return _dap_limit_error("DAP buffer exceeded maximum size", session.id, "buffer_bytes", buffer.size(), MAX_BUFFER_BYTES)
-		var drain_result := _drain_frames(buffer, messages, session.id)
+		var drain_result := _drain_frames(buffer, messages, session.id, collected)
 		if not drain_result.success:
 			_close_session(session.id)
 			return drain_result
@@ -473,10 +502,12 @@ func _with_breakpoint_list(result: Dictionary) -> Dictionary:
 	return result
 
 
-func _drain_frames(buffer: PackedByteArray, messages: Array, session_id: String) -> Dictionary:
+func _drain_frames(buffer: PackedByteArray, messages: Array, session_id: String, collected: Variant = null) -> Dictionary:
 	for _index in range(MAX_FRAMES_PER_TICK):
 		var header_end := _find_header_end(buffer)
 		if header_end < 0:
+			if buffer.size() >= MAX_HEADER_BYTES:
+				return _dap_limit_error(tr("DAP header exceeded maximum size"), session_id, "header_bytes", buffer.size(), MAX_HEADER_BYTES)
 			return {"success": true, "buffer": buffer}
 		var content_length := _content_length(buffer.slice(0, header_end).get_string_from_utf8())
 		if content_length < 0:
@@ -491,12 +522,15 @@ func _drain_frames(buffer: PackedByteArray, messages: Array, session_id: String)
 		if parsed is Dictionary:
 			messages.append(parsed as Dictionary)
 			_trim_messages(messages)
+			if collected is Array:
+				collected.append(parsed)
+				_trim_messages(collected)
 		buffer = buffer.slice(body_start + content_length)
 	return {"success": true, "buffer": buffer, "more": not buffer.is_empty()}
 
 
 func _find_header_end(buffer: PackedByteArray) -> int:
-	for index in range(buffer.size() - 3):
+	for index in range(mini(buffer.size(), MAX_HEADER_BYTES) - 3):
 		if buffer[index] == 13 and buffer[index + 1] == 10 and buffer[index + 2] == 13 and buffer[index + 3] == 10:
 			return index
 	return -1

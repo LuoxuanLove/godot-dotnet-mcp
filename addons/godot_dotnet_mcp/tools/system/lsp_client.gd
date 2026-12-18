@@ -22,6 +22,7 @@ const STATE_FAILED := "failed"
 
 var _read_buffer := PackedByteArray()
 var _drain_pending := false
+var _last_tick_frame := -1
 var _write_buffer := PackedByteArray()
 var _write_offset := 0
 var _endpoint_host := HOST
@@ -62,6 +63,8 @@ func get_diagnostics(res_path: String, timeout_ms: int = DEFAULT_RESPONSE_TIMEOU
 
 func start_diagnostics(res_path: String, source_code: String, timeout_ms: int = DEFAULT_RESPONSE_TIMEOUT_MS) -> Dictionary:
 	_reset_session()
+	if source_code.length() > MAX_MESSAGE_BYTES:
+		return _finish_failure(tr("LSP document exceeds the supported size"))
 	if not res_path.ends_with(".gd"):
 		_active_path = res_path
 		_state = STATE_FAILED
@@ -118,6 +121,18 @@ func tick(_delta: float) -> void:
 		_finish_failure("LSP session missing TCP socket")
 		return
 
+	if Time.get_ticks_msec() >= _deadline_msec:
+		if _state == STATE_WAITING_DIAGNOSTICS:
+			_finish_timeout()
+		elif _state == STATE_CONNECTING:
+			_finish_failure("LSP connection timeout after %dms" % _request_timeout_ms)
+		else:
+			_finish_failure("No response from LSP initialize - is Godot's LSP enabled?")
+		return
+	var frame := Engine.get_process_frames()
+	if frame == _last_tick_frame:
+		return
+	_last_tick_frame = frame
 	_tcp.poll()
 	if not _write_buffer.is_empty():
 		_flush_write()
@@ -128,7 +143,8 @@ func tick(_delta: float) -> void:
 			return
 		var available := _tcp.get_available_bytes()
 		if available > 0 and _read_buffer.size() < MAX_MESSAGE_BYTES + MAX_HEADER_BYTES:
-			var chunk := _tcp.get_partial_data(mini(available, IO_SLICE_BYTES))
+			var capacity := MAX_MESSAGE_BYTES + MAX_HEADER_BYTES - _read_buffer.size()
+			var chunk := _tcp.get_partial_data(mini(available, mini(capacity, IO_SLICE_BYTES)))
 			if chunk[0] != OK:
 				_finish_failure("LSP socket read failed")
 				return
@@ -224,6 +240,8 @@ func _tick_waiting_initialize() -> void:
 		if int(msg.get("id", -999)) == _init_request_id:
 			_queue_notification("initialized", {})
 			_send_document_open()
+			if not has_active_request():
+				return
 			_state = STATE_WAITING_DIAGNOSTICS
 			_status["state"] = STATE_WAITING_DIAGNOSTICS
 			_status["phase"] = STATE_WAITING_DIAGNOSTICS
@@ -479,6 +497,9 @@ func _queue_notification(method: String, params: Dictionary) -> void:
 
 func _queue_message(body: String) -> void:
 	var body_bytes := body.to_utf8_buffer()
+	if body_bytes.size() > MAX_MESSAGE_BYTES:
+		_finish_failure(tr("LSP message exceeds the supported size"))
+		return
 	var header := ("Content-Length: %d\r\n\r\n" % body_bytes.size()).to_utf8_buffer()
 	_write_buffer.append_array(header)
 	_write_buffer.append_array(body_bytes)

@@ -244,6 +244,17 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var tail: Dictionary = dap_executor._drain_frames(first.buffer, drained, "burst")
 	if not tail.buffer.is_empty() or drained.size() != 35:
 		return _failure("Deferred DAP frames must resume without losing the tail.")
+	var full := ("Content-Length: 1048576\r\n\r\n" + "{}" + " ".repeat(1048574) + "Content-Length: 2\r\n\r\n{}").to_utf8_buffer()
+	if full.size() > dap_executor.MAX_BUFFER_BYTES:
+		return _failure("A complete maximum-size DAP body needs room for framing and the next header.")
+	var full_result: Dictionary = dap_executor._drain_frames(full, drained, "full")
+	if not full_result.success or not full_result.buffer.is_empty() or drained.size() != 37:
+		return _failure("A full DAP body and following frame must both decode.")
+	var fresh: Array = []
+	drained.resize(200)
+	dap_executor._drain_frames(burst, drained, "rollover", fresh)
+	if fresh.size() != 32 or drained.size() != 200:
+		return _failure("A full session history must still collect newly polled events.")
 	var dap_tools: Array[Dictionary] = dap_executor.get_tools()
 	var dap_tool := _find_tool(dap_tools, "debugger")
 	if dap_tool.is_empty():
@@ -406,6 +417,8 @@ func run_case(tree: SceneTree) -> Dictionary:
 		return _failure("DAP endpoint mismatch should not send disconnect to the new endpoint.")
 	var launch_text := "调试".repeat(25000)
 	var launch_frame := Engine.get_process_frames()
+	var concurrent := []
+	_check_busy.call_deferred(dap_executor, lifecycle_session, concurrent)
 	var launch_result: Dictionary = await dap_executor.execute_async("debugger", {
 		"action": "launch",
 		"session_id": lifecycle_session,
@@ -418,6 +431,8 @@ func run_case(tree: SceneTree) -> Dictionary:
 		return _failure("DAP launch should complete after initialize: %s" % str(launch_result.get("error", "")))
 	if Engine.get_process_frames() - launch_frame < 2:
 		return _failure("A multi-slice DAP request must yield to the editor between writes.")
+	if concurrent != [false, true]:
+		return _failure("Only the active DAP session should reject a concurrent operation.")
 	var lifecycle_breakpoint_result: Dictionary = await dap_executor.execute_async("debugger", {
 		"action": "set_breakpoint",
 		"session_id": lifecycle_session,
@@ -661,6 +676,12 @@ func run_case(tree: SceneTree) -> Dictionary:
 			"stack_frame_count": (stack_body.get("stackFrames", []) as Array).size()
 		}
 	}
+
+
+func _check_busy(executor, session_id: String, results: Array) -> void:
+	for id in [session_id, "independent"]:
+		var reply: Dictionary = await executor.execute_async("debugger", {"action": "list_breakpoints", "session_id": id})
+		results.append(reply.success)
 
 
 func cleanup_case(_tree: SceneTree) -> void:

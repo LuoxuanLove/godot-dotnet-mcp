@@ -282,6 +282,10 @@ func _drive_success_case(tree: SceneTree, server: FakeLspServer, client, expecte
 				])
 				diagnostics_sent = true
 		client.tick(0.0)
+		var offset: int = client._write_offset
+		client.tick(0.0)
+		if offset != client._write_offset:
+			return _failure("Repeated LSP ticks within one process frame must share the write budget.")
 		var status: Dictionary = client.get_status()
 		if bool(status.get("finished", false)):
 			return status
