@@ -32,6 +32,8 @@ Long-running editor sessions also get tighter cleanup: idle partial HTTP request
 
 ### 🧭 Resource and Prompt UI
 
+Control enumeration and inspection now read viewport texture dimensions without downloading pixels, avoiding repeated GPU readbacks and empty-texture errors during editor automation.
+
 The Dock gains first-class Resources and Prompts tabs. Users can inspect protocol catalog counts, copy resource or prompt IDs, preview resources, fill prompt arguments, preview generated prompt messages, and see bounded icon rendering before a client consumes the same entries.
 
 The Tools tab also moves toward the shared catalog fact path. Titles, icons, annotations, input schemas, output schemas, previews, search, schema copy actions, and visible tool families are rendered from shared protocol metadata instead of a separate private UI catalog model.
