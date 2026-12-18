@@ -1,0 +1,69 @@
+tests/godot_plugin_harness_fixture/tests/tool_loader_reload_service_contract_test.gd
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 206-223
+tests/godot_plugin_harness_fixture/tests/mcp_dock_settings_tab_contract_test.gd
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 4,10-11,96,166-220,391-421
+  s_8f17038b33b01e::t_ef2d34ee881433 422
+addons/godot_dotnet_mcp/ui/config_tab.gd
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 112,117,275-276
+addons/godot_dotnet_mcp/tools/core/tool_loader_reload_service.gd
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 30-34,43,67,117-125
+docs/en/process/release-notes/release-notes-v2.0.0.md
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 61-64
+docs/zh-CN/界面/Dock界面风格规范.md
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 3-4
+docs/en/CHANGELOG.md
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 11,26
+addons/godot_dotnet_mcp/ui/mcp_catalog_tab.gd
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 341-352
+addons/godot_dotnet_mcp/ui/tools_tab.gd
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 94,120-131,1100,1144-1147
+addons/godot_dotnet_mcp/ui/server_panel.tscn
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 13,49,57,107,117,127,137,147,161
+docs/en/interface/dock-ui-style-guide.md
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 3-4
+docs/ja/変更履歴.md
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 11,26
+addons/godot_dotnet_mcp/ui/server_tab.gd
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 21,47-52,72,144,237,255,284,295,299-300,313-336
+docs/ja/プロセス/リリースノート/リリースノート-v2.0.0.md
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 61-64
+docs/ja/インターフェース/Dock-UIスタイルガイド.md
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 3-4
+docs/ko/변경-로그.md
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 11,26
+docs/ko/인터페이스/Dock-UI-스타일-가이드.md
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 3-4
+docs/ko/프로세스/릴리스-노트/릴리스-노트-v2.0.0.md
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 61-64
+docs/zh-CN/流程/发布说明/发布说明-v2.0.0.md
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 61-64
+tests/godot_plugin_harness_fixture/tests/mcp_catalog_tab_rendering_contract_test.gd
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 160-179
+tests/godot_plugin_harness_fixture/tests/tools_tab_rendering_contract_test.gd
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 199-219
+addons/godot_dotnet_mcp/ui/mcp_dock.tscn
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 26,39-43
+  s_8f17038b33b01e::t_12aeeb8aaa8351 44
+tests/godot_plugin_harness_fixture/tests/config_tab_rendering_contract_test.gd
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 173-177,179,181,201-202
+docs/zh-CN/变更日志.md
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 12,27
+addons/godot_dotnet_mcp/ui/mcp_dock.gd
+  s_8f17038b33b01e::t_c81c5e7cb5dd60 56,67,74-78,106,454-503,520-521,523
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "32a85e8c9d72038b3ab6d454f15a17e92ebaf3b0",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
