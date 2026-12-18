@@ -139,10 +139,17 @@ func run_case(tree: SceneTree) -> Dictionary:
 	malformed.tick(0.0)
 	if malformed.get_status().get("error", "") != tr("LSP write timed out"):
 		return _failure("A partial document must report a write timeout before waiting for diagnostics.")
-	for header in ["X".repeat(65536), "Content-Length: 16777217\r\n\r\n", "Content-Length: 999999999999999999999\r\n\r\n"]:
-		malformed._read_buffer = header.to_utf8_buffer()
-		malformed._try_parse_frame()
-		if malformed.get_status().state != "failed" or not malformed._read_buffer.is_empty():
+	for invalid in [
+		["X".repeat(65536), "LSP header exceeds the supported size"],
+		["Content-Length: 16777217\r\n\r\n", "LSP message exceeds the supported size"],
+		["Content-Length: 999999999999999999999\r\n\r\n", "Invalid LSP Content-Length"],
+	]:
+		var active = LspClientScript.new()
+		active._tcp = StreamPeerTCP.new()
+		active._state = LspClientScript.STATE_WAITING_INITIALIZE
+		active._read_buffer = invalid[0].to_utf8_buffer()
+		active._try_parse_frame()
+		if active.get_status().get("error") != tr(invalid[1]) or active.has_active_request() or active._tcp != null or not active._read_buffer.is_empty():
 			return _failure("An excessive LSP header or message must fail and release buffered input.")
 
 	var success_port := _pick_free_port(26105)

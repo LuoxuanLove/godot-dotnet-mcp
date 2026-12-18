@@ -259,9 +259,29 @@ func run_case(tree: SceneTree) -> Dictionary:
 		dap_executor._drain_frames(burst, drained, "rollover", fresh)
 	if fresh.size() != 224 or drained.size() != 200:
 		return _failure("One output poll must retain new messages beyond the session history window.")
-	var rows := [[""], [""], [""]]
+	var rows := [[""], {"a": "", "b": [""]}, [""]]
 	if dap_executor._remaining_request_budget(rows, JSON.stringify(rows).length()) != 0:
 		return _failure("Request preflight must only charge separators between container entries.")
+	var capped: Array = []
+	capped.resize(1023)
+	var boundary: Dictionary = dap_executor._drain_frames(burst, drained, "bounded", capped)
+	if not boundary.get("poll_limit", false) or capped.size() != 1024:
+		return _failure("A partial batch must stop before exceeding the output count limit.")
+	var tiny: Dictionary = dap_executor._drain_frames(burst, drained, "bytes", [], 20)
+	if not tiny.get("poll_limit", false) or tiny.buffer != burst:
+		return _failure("An over-budget frame must remain intact for the next poll.")
+	var final_event := JSON.stringify({"type": "event", "event": "output", "body": {"output": "tail"}})
+	var final_frame := ("Content-Length: %d\r\n\r\n" % final_event.length() + final_event).to_utf8_buffer()
+	dap_executor._remember_session("closed", {
+		"id": "closed", "peer": StreamPeerTCP.new(), "host": "127.0.0.1",
+		"port": 26600, "buffer": final_frame, "messages": []
+	})
+	var final_output: Dictionary = await dap_executor.execute_async("debugger", {
+		"action": "output", "session_id": "closed", "host": "127.0.0.1", "port": 26600, "timeout_ms": 100
+	})
+	dap_executor._close_session("closed")
+	if final_output.get("data", {}).get("outputs", []) != [{"output": "tail"}]:
+		return _failure("An output poll must recover a complete buffered tail after the adapter closes.")
 	var dap_tools: Array[Dictionary] = dap_executor.get_tools()
 	var dap_tool := _find_tool(dap_tools, "debugger")
 	if dap_tool.is_empty():
