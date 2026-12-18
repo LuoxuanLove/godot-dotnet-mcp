@@ -19,6 +19,16 @@ The goals of the plugin-side test system are:
 
 Run `./scripts/test_godot48_smoke.ps1 -GodotPath <console-exe>` with Godot 4.8 .NET and a stable .NET 10 SDK. Two isolated projects under `tmp/` verify MCP entry script loading in the headless editor and .NET 10 execution in a C# scene. The runtime fixture selects its SDK through its own `global.json`.
 
+Use a dedicated stable .NET 10 SDK installation when multiple runtime versions are installed. The fixture selects its SDK via global.json. Godot resolves the runtime separately. In a new PowerShell session, replace both paths below.
+
+```powershell
+$env:DOTNET_ROOT = 'C:\SDKs\dotnet10'
+$env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
+$env:PATH = "$env:DOTNET_ROOT;$env:PATH"
+dotnet --list-runtimes
+.\scripts\test_godot48_smoke.ps1 -GodotPath 'C:\Godot\Godot_v4.8-stable_mono_win64_console.exe'
+```
+
 ## Current File Layout
 
 ```text
