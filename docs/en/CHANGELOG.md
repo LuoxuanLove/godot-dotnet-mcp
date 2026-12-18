@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Improved the Dock with native compact page navigation, stacked narrow Home forms, persistent keyboard-accessible config copy, keyboard catalog actions, and theme-aware scaled Tools styling.
 - Editor screen switching now checks dock visibility on Godot 4.8 and reports an unknown current screen when several main docks are visible.
 - Simplified the Settings layout into compact general and update cards, removed redundant update-policy and repository text, moved the Development branch selector above the update actions, and now show stable and development version histories together in side-by-side panels on wide Docks (stacked on narrow Docks) instead of hiding one channel behind navigation controls.
 - Added a four-language Dock UI style guide covering information hierarchy, spacing, editor-native theme use, action priority, responsive behavior, accessibility, localization, and acceptance checks for every page.
@@ -22,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Bounded HTTP connection admission, receive slices, header and chunk sizes, and request draining across frames. Idle incomplete requests are parsed again only after new bytes arrive.
+- Control enumeration and inspection now read viewport texture dimensions without downloading pixels, avoiding repeated GPU readbacks and empty-texture errors during editor automation.
 - Fixed failed initial domain reloads retaining rejected runtime instances.
 - Removed startup GitHub update-list and comparison requests, made each explicit list refresh cover both stable release/tag and development branch-commit endpoint families, and suppressed repeated unauthenticated retries while a known rate limit remains exhausted.
 - Removed the Settings update-details disclosure, kept actionable diagnostics in the wrapping primary status, and constrained refresh metadata with ellipsis plus a full-text tooltip so long failures and audit text cannot overflow the Dock.

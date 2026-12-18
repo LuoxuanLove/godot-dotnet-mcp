@@ -106,19 +106,15 @@ func _rebuild_client_cards(container: VBoxContainer, clients: Array, supports_wr
 	if str(container.get_meta("client_cards_signature", "")) == signature:
 		_queue_refresh_action_grid_columns()
 		return
-	var hovered_client_ids := _collect_hovered_content_client_ids(container)
 	for child in container.get_children():
 		child.queue_free()
 	for client in clients:
-		container.add_child(_create_client_card(client, supports_write, localization, hovered_client_ids))
+		container.add_child(_create_client_card(client, supports_write, localization))
 	container.set_meta("client_cards_signature", signature)
-	var viewport := get_viewport()
-	if viewport != null:
-		viewport.call_deferred("update_mouse_cursor_state")
 	_queue_refresh_action_grid_columns()
 
 
-func _create_client_card(client: Dictionary, supports_write: bool, localization, hovered_client_ids: Array) -> Control:
+func _create_client_card(client: Dictionary, supports_write: bool, localization) -> Control:
 	var client_id := str(client.get("id", ""))
 	var panel = PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -276,8 +272,8 @@ func _create_client_card(client: Dictionary, supports_write: bool, localization,
 
 		var content_copy_button = Button.new()
 		content_copy_button.name = "ClientConfigContentCopyButton"
-		content_copy_button.visible = false
-		content_copy_button.focus_mode = Control.FOCUS_NONE
+		content_copy_button.visible = true
+		content_copy_button.focus_mode = Control.FOCUS_ALL
 		content_copy_button.mouse_filter = Control.MOUSE_FILTER_PASS
 		content_copy_button.set_meta("client_id", client_id)
 		content_copy_button.tooltip_text = localization.get_text("btn_copy")
@@ -298,9 +294,6 @@ func _create_client_card(client: Dictionary, supports_write: bool, localization,
 		content_copy_button.offset_bottom = copy_button_margin + copy_button_size
 		content_copy_button.pressed.connect(Callable(self, "_on_copy_client_pressed").bind(content_text, localization.get_text(str(client.get("name_key", "")))))
 		content_overlay.add_child(content_copy_button)
-		_connect_content_copy_button_hover(content_panel, content_overlay, content_copy_button)
-		if hovered_client_ids.has(client_id):
-			content_copy_button.visible = true
 		body.add_child(content_panel)
 
 		var content_actions_gap = Control.new()
@@ -394,78 +387,6 @@ func _create_client_card(client: Dictionary, supports_write: bool, localization,
 		actions.add_child(button)
 
 	return panel
-
-
-func _connect_content_copy_button_hover(content_panel: PanelContainer, content_overlay: Control, copy_button: Button) -> void:
-	var panel_ref: WeakRef = weakref(content_panel)
-	var button_ref: WeakRef = weakref(copy_button)
-	var show_callable: Callable = Callable(self, "_show_content_copy_button").bind(button_ref)
-	var hide_callable: Callable = Callable(self, "_request_content_copy_button_hide").bind(panel_ref, button_ref)
-	content_panel.mouse_entered.connect(show_callable)
-	content_overlay.mouse_entered.connect(show_callable)
-	copy_button.mouse_entered.connect(show_callable)
-	content_panel.mouse_exited.connect(hide_callable)
-	content_overlay.mouse_exited.connect(hide_callable)
-	copy_button.mouse_exited.connect(hide_callable)
-
-
-func _show_content_copy_button(button_ref: WeakRef) -> void:
-	var copy_button = button_ref.get_ref() as Button
-	if copy_button != null and is_instance_valid(copy_button):
-		copy_button.visible = true
-
-
-func _request_content_copy_button_hide(panel_ref: WeakRef, button_ref: WeakRef) -> void:
-	call_deferred("_hide_content_copy_button_if_outside", panel_ref, button_ref)
-
-
-func _hide_content_copy_button_if_outside(panel_ref: WeakRef, button_ref: WeakRef, force_hide := false) -> void:
-	var content_panel = panel_ref.get_ref() as PanelContainer
-	var copy_button = button_ref.get_ref() as Button
-	if content_panel == null or copy_button == null or not is_instance_valid(content_panel) or not is_instance_valid(copy_button):
-		return
-	if force_hide or not _is_mouse_inside_content_copy_target(content_panel, copy_button):
-		copy_button.visible = false
-
-
-func _is_mouse_inside_content_copy_target(content_panel: PanelContainer, copy_button: Button) -> bool:
-	if not content_panel.is_visible_in_tree():
-		return false
-	var viewport: Viewport = get_viewport()
-	if viewport != null:
-		var hovered_control: Control = viewport.gui_get_hovered_control()
-		if hovered_control != null:
-			if _is_control_self_or_ancestor(content_panel, hovered_control) or _is_control_self_or_ancestor(copy_button, hovered_control):
-				return true
-	return _is_global_mouse_inside_content_copy_target(content_panel, copy_button)
-
-
-func _is_control_self_or_ancestor(root: Control, candidate: Control) -> bool:
-	return root == candidate or root.is_ancestor_of(candidate)
-
-
-func _is_global_mouse_inside_content_copy_target(content_panel: PanelContainer, copy_button: Button) -> bool:
-	var mouse_position := get_global_mouse_position()
-	var padding := max(2.0, 2.0 * _current_scale)
-	if content_panel.get_global_rect().grow(padding).has_point(mouse_position):
-		return true
-	return copy_button.is_visible_in_tree() and copy_button.get_global_rect().grow(padding).has_point(mouse_position)
-
-
-func _collect_hovered_content_client_ids(container: VBoxContainer) -> Array:
-	var hovered_ids: Array = []
-	for panel_variant in container.find_children("ClientConfigContentPanel", "PanelContainer", true, false):
-		var content_panel = panel_variant as PanelContainer
-		if content_panel == null:
-			continue
-		var copy_button = content_panel.find_child("ClientConfigContentCopyButton", true, false) as Button
-		if copy_button == null:
-			continue
-		if copy_button.visible or _is_mouse_inside_content_copy_target(content_panel, copy_button):
-			var client_id := str(content_panel.get_meta("client_id", ""))
-			if not client_id.is_empty() and not hovered_ids.has(client_id):
-				hovered_ids.append(client_id)
-	return hovered_ids
 
 
 func _make_client_cards_signature(clients: Array, supports_write: bool, localization) -> String:

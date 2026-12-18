@@ -32,6 +32,8 @@ Long-running editor sessions also get tighter cleanup: idle partial HTTP request
 
 ### 🧭 Resource and Prompt UI
 
+Control enumeration and inspection now read viewport texture dimensions without downloading pixels, avoiding repeated GPU readbacks and empty-texture errors during editor automation.
+
 The Dock gains first-class Resources and Prompts tabs. Users can inspect protocol catalog counts, copy resource or prompt IDs, preview resources, fill prompt arguments, preview generated prompt messages, and see bounded icon rendering before a client consumes the same entries.
 
 The Tools tab also moves toward the shared catalog fact path. Titles, icons, annotations, input schemas, output schemas, previews, search, schema copy actions, and visible tool families are rendered from shared protocol metadata instead of a separate private UI catalog model.
@@ -55,6 +57,8 @@ The bundle is isolated from the host project compile surface. The shipped addon 
 Clean install validation now checks both sides of that contract: exported addon installs must exclude plugin bridge/Roslyn source files and must still prove that the framework-dependent Roslyn runtime files are present and usable through the local `dotnet` host.
 
 ### 🛠️ Tooling, Catalogs, and Compatibility
+
+- Improved the Dock with native compact page navigation, stacked narrow Home forms, persistent keyboard-accessible config copy, keyboard catalog actions, and theme-aware scaled Tools styling.
 
 - Fixed failed initial domain reloads retaining rejected runtime instances.
 

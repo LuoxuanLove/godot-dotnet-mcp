@@ -232,12 +232,9 @@ func _build_wait_snapshot(ei, args: Dictionary, condition: String) -> Dictionary
 
 	if not target_path.is_empty():
 		var target = _find_control(ei, target_path)
-		if target != null:
+		if target != null and _matches_control_filters(target, _safe_control_path(target), class_filter, text_query):
 			matched = _describe_control(target, _resolve_parent_path(target), 0)
-			if _matches_filters(matched, class_filter, text_query):
-				controls.append(matched)
-			else:
-				matched = {}
+			controls.append(matched)
 	else:
 		_collect_controls_recursive(root, "", 0, max_depth, include_hidden, class_filter, text_query, limit, controls)
 		if not controls.is_empty():
@@ -720,12 +717,10 @@ func _collect_controls_recursive(node, parent_path: String, depth: int, max_dept
 	var current_path := _safe_control_path(node)
 	if _is_ui_control_node(node):
 		var visible := _is_control_visible(node)
-		if include_hidden or visible:
-			var control_summary := _describe_control(node, parent_path, depth)
-			if _matches_filters(control_summary, class_filter, text_query):
-				out.append(control_summary)
-				if out.size() >= limit:
-					return
+		if (include_hidden or visible) and _matches_control_filters(node, current_path, class_filter, text_query):
+			out.append(_describe_control(node, parent_path, depth))
+			if out.size() >= limit:
+				return
 
 	if depth >= max_depth or not node.has_method("get_children"):
 		return
@@ -1522,21 +1517,14 @@ func _read_node_name(node) -> String:
 	return ""
 
 
-func _matches_filters(control_summary: Dictionary, class_filter: String, text_query: String) -> bool:
-	if not class_filter.is_empty() and str(control_summary.get("class", "")) != class_filter:
+func _matches_control_filters(control, control_path: String, class_filter: String, text_query: String) -> bool:
+	if not class_filter.is_empty() and _control_class_name(control) != class_filter:
 		return false
 	if text_query.is_empty():
 		return true
-	var haystacks := [
-		str(control_summary.get("name", "")).to_lower(),
-		str(control_summary.get("title", "")).to_lower(),
-		str(control_summary.get("text", "")).to_lower(),
-		str(control_summary.get("path", "")).to_lower()
-	]
-	for haystack in haystacks:
-		if haystack.contains(text_query):
-			return true
-	return false
+	if str(control.name).to_lower().contains(text_query) or control_path.to_lower().contains(text_query):
+		return true
+	return _read_control_title(control).to_lower().contains(text_query) or _read_control_text(control).to_lower().contains(text_query)
 
 
 func _describe_control(control, parent_path: String, depth: int) -> Dictionary:
@@ -1962,12 +1950,9 @@ func _read_viewport_image_size(control) -> Vector2i:
 	if viewport == null or not viewport.has_method("get_texture"):
 		return Vector2i()
 	var texture = viewport.get_texture()
-	if texture == null or not texture.has_method("get_image"):
+	if texture == null or not texture.has_method("get_width") or not texture.has_method("get_height"):
 		return Vector2i()
-	var image = texture.get_image()
-	if image == null:
-		return Vector2i()
-	return Vector2i(int(image.get_width()), int(image.get_height()))
+	return Vector2i(int(texture.get_width()), int(texture.get_height()))
 
 
 func _read_os_window_rect() -> Rect2i:

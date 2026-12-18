@@ -91,6 +91,7 @@ var _last_preview_key := ""
 var _icon_texture_cache: Dictionary = {}
 var _icon_texture_cache_order: Array[String] = []
 var _search_render_queued := false
+var _theme_refresh_queued := false
 
 
 func _ready() -> void:
@@ -116,6 +117,18 @@ func _ready() -> void:
 	add_child(_context_menu)
 	_context_menu.id_pressed.connect(_on_context_menu_id_pressed)
 	resized.connect(_on_resized)
+	theme_changed.connect(_queue_theme_refresh)
+
+
+func _queue_theme_refresh() -> void:
+	if _current_scale > 0 and not _theme_refresh_queued:
+		_theme_refresh_queued = true
+		_refresh_theme.call_deferred()
+
+
+func _refresh_theme() -> void:
+	_apply_visual_style(_current_scale)
+	_theme_refresh_queued = false
 
 func apply_model(model: Dictionary) -> void:
 	var localization = model.get("localization")
@@ -1084,6 +1097,7 @@ func _on_resized() -> void:
 
 
 func _apply_spacing(scale: float) -> void:
+	_set_margin_constants(_header_card.get_node("HeaderMargin") as MarginContainer, 14, 10, 14, 10, scale)
 	_set_margin_constants(_content_split.get_node_or_null("TopPane/SearchOuterMargin") as MarginContainer, 10, 8, 10, 6, scale)
 	_set_margin_constants(_content_split.get_node_or_null("TopPane/ToolListOuterMargin") as MarginContainer, 10, 4, 10, 6, scale)
 	_set_margin_constants(_content_split.get_node_or_null("TopPane/ToolListOuterMargin/ToolListPanel/ToolListOverlay/ToolListMargin") as MarginContainer, 0, 6, 0, 6, scale)
@@ -1127,10 +1141,10 @@ func _apply_visual_style(scale: float) -> void:
 
 func _make_theme_style(style_name: String, theme_type: String, horizontal_margin: int, vertical_margin: int) -> StyleBox:
 	var style := get_theme_stylebox(style_name, theme_type).duplicate() as StyleBox
-	style.content_margin_left = horizontal_margin
-	style.content_margin_right = horizontal_margin
-	style.content_margin_top = vertical_margin
-	style.content_margin_bottom = vertical_margin
+	style.content_margin_left = horizontal_margin * _current_scale
+	style.content_margin_right = horizontal_margin * _current_scale
+	style.content_margin_top = vertical_margin * _current_scale
+	style.content_margin_bottom = vertical_margin * _current_scale
 	return style
 
 
