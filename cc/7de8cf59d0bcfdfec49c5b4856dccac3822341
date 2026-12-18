@@ -1,0 +1,40 @@
+docs/zh-CN/测试/插件无头测试.md
+  s_8f17038b33b01e::t_254441e020d5fc 25-35
+docs/en/testing/plugin-headless-testing.md
+  s_8f17038b33b01e::t_254441e020d5fc 25-35
+.github/workflows/validate-plugin.yml
+  s_8f17038b33b01e::t_6c02bf5f472fd9 32-38,48-63
+scripts/test_godot48_smoke.ps1
+  s_8f17038b33b01e::t_6c02bf5f472fd9 31,33-35,56-62
+  s_1758612ef584de::t_a25f46f78db529 63
+docs/ko/테스트/플러그인-헤드리스-테스트.md
+  s_8f17038b33b01e::t_254441e020d5fc 25-35
+tests/godot48_smoke/addons/smoke/Smoke.cs
+  s_8f17038b33b01e::t_6c02bf5f472fd9 7-8,10
+docs/ja/テスト/プラグインヘッドレステスト.md
+  s_8f17038b33b01e::t_254441e020d5fc 25-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cc7de8cf59d0bcfdfec49c5b4856dccac3822341",
+  "prompts": {},
+  "sessions": {
+    "s_1758612ef584de": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2796c-a191-7b02-8570-84ca1f1e9737",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    },
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
