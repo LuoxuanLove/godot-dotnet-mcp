@@ -1,0 +1,29 @@
+tests/godot_plugin_harness_fixture/tests/server_tab_model_projection_contract_test.gd
+  s_8f17038b33b01e::t_43ca0906921f2c 67-74,134-135
+docs/ko/변경-로그.md
+  s_8f17038b33b01e::t_43ca0906921f2c 26
+docs/zh-CN/变更日志.md
+  s_8f17038b33b01e::t_43ca0906921f2c 27
+docs/en/CHANGELOG.md
+  s_8f17038b33b01e::t_43ca0906921f2c 26
+docs/ja/変更履歴.md
+  s_8f17038b33b01e::t_43ca0906921f2c 26
+addons/godot_dotnet_mcp/ui/server_tab_model_projection.gd
+  s_8f17038b33b01e::t_43ca0906921f2c 39-40,44-46,139-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ce9bf1fbdd88c6a86f7aefd15d8a390fbe022919",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
