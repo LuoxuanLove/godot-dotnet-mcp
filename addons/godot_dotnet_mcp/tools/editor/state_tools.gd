@@ -272,13 +272,14 @@ func _screen_dock_labels(ei) -> Array[String]:
 		main_slot = ClassDB.class_get_integer_constant("EditorDock", "DOCK_SLOT_MAIN_SCREEN")
 	for dock in base.find_children("*", "EditorDock", true, false):
 		var title := str(dock.get("title"))
+		if title.is_empty():
+			title = str(dock.name)
+			if title.contains("@") and dock.get_child_count() > 0:
+				title = str(dock.get_child(0).name)
 		if title.is_empty() or labels.has(title):
 			continue
 		var parent = dock.get_parent()
 		var in_main_group: bool = parent != null and parent.is_class("EditorMainScreen")
-		if not in_main_group and parent != null:
-			var primary = ei.get_dock_by_name("2D")
-			in_main_group = is_instance_valid(primary) and primary.get_parent() == parent and parent != dock
 		if int(dock.get("default_slot")) == main_slot or in_main_group:
 			if ei.get_dock_by_name(title) == dock:
 				labels.append(title)
