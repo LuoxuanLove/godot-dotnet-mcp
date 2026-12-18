@@ -527,6 +527,84 @@ class FakeSelection:
 		return _nodes
 
 
+class FakeDockWindow:
+	extends RefCounted
+
+	var focused := false
+	var requested := false
+
+	func has_focus() -> bool:
+		return focused
+
+	func grab_focus() -> void:
+		requested = true
+
+
+class FakeScreenDock:
+	extends RefCounted
+
+	var title := "Timeline"
+	var name := "Timeline"
+	var default_slot := 0
+	var window = null
+	var parent = null
+	var children: Array = []
+
+	func get_child_count() -> int:
+		return children.size()
+
+	func get_child(index: int):
+		return children[index]
+
+	func get_parent():
+		return parent
+
+	func get_window():
+		return window
+
+	var visible := false
+	var ignore_activation := false
+
+	func make_visible() -> void:
+		if not ignore_activation:
+			visible = true
+
+	func is_visible_in_tree() -> bool:
+		return visible
+
+
+class FakeDockInterface:
+	extends RefCounted
+
+	var docks := {"2D": FakeScreenDock.new(), "Script": FakeScreenDock.new()}
+
+	func get_dock_by_name(label: String):
+		return docks.get(label)
+
+
+class FakeFloatingInterface:
+	extends FakeDockInterface
+
+	func get_base_control():
+		return self
+
+	func get_window():
+		return null
+
+	func find_children(_pattern, _type, _recursive, _owned):
+		return docks.values()
+
+
+class FakeMainScreenDockInterface:
+	extends FakeDockInterface
+
+	var requested := ""
+
+	func set_main_screen_editor(label: String) -> void:
+		requested = label
+		docks[label].visible = true
+
+
 class FakeEditorInterface:
 	extends RefCounted
 
@@ -652,6 +730,73 @@ var _scene_root: Node = null
 
 func run_case(tree: SceneTree) -> Dictionary:
 	var executor = EditorExecutorScript.new()
+	var dock_interface := FakeDockInterface.new()
+	executor.configure_context({"editor_interface": dock_interface})
+	var dock_list: Dictionary = executor.execute("status", {"action": "list_main_screens"})
+	if dock_list.get("data", {}).get("available", []) != ["2D", "Script"]:
+		return _failure("Dock discovery must only expose registered screens.")
+	var request := {"action": "set_main_screen", "screen": "script"}
+	dock_interface.docks.Script.ignore_activation = true
+	var rejected: Dictionary = executor.execute("status", request)
+	if rejected.get("success", true) or rejected.get("data", {}).get("switch_verified", true):
+		return _failure("A hidden dock must fail switch verification.")
+	dock_interface.docks.Script.ignore_activation = false
+	var activated: Dictionary = executor.execute("status", request)
+	if not activated.get("success", false) or not activated.data.switch_verified or activated.data.visible_button_found or activated.data.current_screen != "Script":
+		return _failure("A hidden Script dock must open with verified visibility and no button.")
+	dock_interface.docks["2D"].visible = true
+	var split: Dictionary = executor.execute("status", {"action": "get_main_screen"})
+	if split.data.current_screen != "" or split.data.current_screen_source != "unavailable":
+		return _failure("Split docks cannot identify a single current screen from visibility.")
+	var main_screen_interface := FakeMainScreenDockInterface.new()
+	var floating := FakeFloatingInterface.new()
+	var window := FakeDockWindow.new()
+	floating.docks.Script.window = window
+	floating.docks.Script.visible = true
+	executor.configure_context({"editor_interface": floating})
+	var unfocused: Dictionary = executor.execute("status", request)
+	if not window.requested or unfocused.data.switch_verified or unfocused.success:
+		return _failure("A visible floating window must acquire focus before reporting success.")
+	window.focused = true
+	var focused_result: Dictionary = executor.execute("status", request)
+	if not focused_result.data.switch_verified or focused_result.data.verification_source != "dock_window_focus":
+		return _failure("Floating dock verification should read window focus.")
+	var group := RefCounted.new()
+	floating.docks["2D"].parent = group
+	floating.docks["Timeline"] = FakeScreenDock.new()
+	floating.docks.Timeline.parent = group
+	floating.docks.Timeline.default_slot = ClassDB.class_get_integer_constant("EditorDock", "DOCK_SLOT_MAIN_SCREEN") if ClassDB.class_has_integer_constant("EditorDock", "DOCK_SLOT_MAIN_SCREEN") else -2
+	var custom: Dictionary = executor.execute("status", {"action": "set_main_screen", "screen": "timeline"})
+	if not custom.success or not custom.data.switch_verified or not custom.data.available.has("Timeline"):
+		return _failure("Registered main screen plugins must be discoverable and activatable.")
+	floating.docks.Timeline.title = ""
+	var unnamed: Dictionary = executor.execute("status", {"action": "set_main_screen", "screen": "timeline"})
+	if not unnamed.success:
+		return _failure("Main docks without a custom title must use the node name.")
+	floating.docks.Timeline.name = "@EditorDock@1"
+	floating.docks.Timeline.children = [FakeScreenDock.new()]
+	var automatic: Dictionary = executor.execute("status", {"action": "set_main_screen", "screen": "timeline"})
+	if not automatic.success:
+		return _failure("Autogenerated dock names should use the first content node name.")
+	var storage := RefCounted.new()
+	floating.docks["2D"].parent = storage
+	floating.docks.Timeline.parent = storage
+	floating.docks["Audio"] = FakeScreenDock.new()
+	floating.docks.Audio.title = "Audio"
+	floating.docks.Audio.name = "Audio"
+	floating.docks.Audio.parent = storage
+	var closed: Dictionary = executor.execute("status", {"action": "list_main_screens"})
+	if closed.data.available.has("Audio") or not closed.data.available.has("Timeline"):
+		return _failure("Shared closed-dock storage must not imply main-screen membership.")
+	main_screen_interface.docks["2D"].ignore_activation = true
+	executor.configure_context({"editor_interface": main_screen_interface})
+	var main_switch: Dictionary = executor.execute("status", {"action": "set_main_screen", "screen": "2d"})
+	if main_screen_interface.requested != "2D" or not main_switch.data.switch_verified:
+		return _failure("A hidden workspace dock should retry with the canonical main screen name.")
+	executor.configure_context({"editor_interface": RefCounted.new()})
+	var unsupported: Dictionary = executor.execute("status", request)
+	if unsupported.get("success", true) or unsupported.get("data", {}).get("switch_requested", true):
+		return _failure("Missing editor activation APIs must return a structured failure.")
 	var executor_base_script = executor.get_script().get_base_script()
 	if executor_base_script == null or str(executor_base_script.resource_path) != "res://addons/godot_dotnet_mcp/tools/base_tools.gd":
 		return _failure("editor/executor.gd should own the editor implementation and extend base_tools.gd directly.")
