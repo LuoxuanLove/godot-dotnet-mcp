@@ -1,0 +1,66 @@
+addons/godot_dotnet_mcp/localization/locale_fr.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 34
+addons/godot_dotnet_mcp/ui/server_tab_model_projection.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 39-40,44-46,139-140,166,257
+docs/ko/변경-로그.md
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 25,28
+tests/godot_plugin_harness_fixture/tests/http_request_decoder_contract_test.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 8-15,123-142
+addons/godot_dotnet_mcp/localization/localization_service.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 157,186,193
+addons/godot_dotnet_mcp/localization/locale_zh_tw.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 33
+addons/godot_dotnet_mcp/ui/settings_tab_model_projection.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 549
+tests/godot_plugin_harness_fixture/tests/http_transport_service_contract_test.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 35-45,241-243,1135-1300
+  s_8f17038b33b01e::t_7c4c752ebcb906 1301-1302
+addons/godot_dotnet_mcp/localization/locale_ko.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 39
+addons/godot_dotnet_mcp/localization/locale_ru.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 40
+addons/godot_dotnet_mcp/localization/locale_ja.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 34
+tests/godot_plugin_harness_fixture/tests/server_tab_model_projection_contract_test.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 55,68-77,137-138,149-150
+tests/godot_plugin_harness_fixture/tests/settings_tab_model_projection_contract_test.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 62-64
+addons/godot_dotnet_mcp/localization/locale_en.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 42
+addons/godot_dotnet_mcp/plugin/runtime/mcp_http_request_decoder.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 6-7,18-20,191,194-195,197-198,214-220,222-228,237,239-240,278-279,285-287
+addons/godot_dotnet_mcp/localization/locale_zh_cn.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 36
+docs/ja/変更履歴.md
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 25,28
+docs/en/CHANGELOG.md
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 25,28
+addons/godot_dotnet_mcp/plugin/runtime/mcp_http_transport_service.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 22-25,29-33,42-45,69,78-80,85-92,98-100,117-120,141-153,155,159-165,198-203,209,212-213,327
+addons/godot_dotnet_mcp/localization/locale_es.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 34
+addons/godot_dotnet_mcp/localization/locale_de.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 34
+tests/godot_plugin_harness_fixture/tests/home_tab_localization_contract_test.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 32-37
+addons/godot_dotnet_mcp/localization/locale_pt.gd
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 34
+docs/zh-CN/变更日志.md
+  s_8f17038b33b01e::t_4e4eb4f2fcec4e 26,29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fea8994ef050089d3a9bdda04e351b44184a7247",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
