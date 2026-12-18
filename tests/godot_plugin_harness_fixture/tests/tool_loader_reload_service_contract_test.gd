@@ -203,6 +203,24 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("Reload service should allow explicitly empty definition reloads.")
 	if allowed_empty.unloaded.is_empty():
 		return _failure("Reload service should unload reloaded domains that have no enabled tools.")
+	allowed_empty.instantiate_failures = {"empty": "compile failed"}
+	var allowed_failure: Dictionary = service.reload_domain("empty", allowed_empty.build())
+	if not _failed_domains(allowed_failure).has("empty") or not allowed_empty.definitions_by_category.has("empty") or not (allowed_empty.definitions_by_category["empty"] as Array).is_empty():
+		return _failure("Rollback must preserve an existing cache entry with allowed empty definitions.")
+	if int((allowed_empty.runtime_by_category.get("empty", {}) as Dictionary).get("version", 0)) != 1:
+		return _failure("Rollback must preserve the runtime associated with allowed empty definitions.")
+
+	var first_reload := FakeReloadContext.new()
+	first_reload.entries_by_category = {"empty": {"hot_reloadable": true}}
+	first_reload.instantiate_definitions = {"empty": []}
+	var first_status: Dictionary = service.reload_domain("empty", first_reload.build())
+	if not _failed_domains(first_status).has("empty") or first_reload.runtime_by_category.has("empty") or first_reload.definitions_by_category.has("empty"):
+		return _failure("A rejected first reload must not retain a candidate runtime or definitions.")
+
+	first_reload.instantiate_definitions = {"empty": [{"name": "recovered"}]}
+	var retry_status: Dictionary = service.reload_domain("empty", first_reload.build())
+	if not _reloaded_domains(retry_status).has("empty") or int(first_reload.runtime_by_category.empty.version) != 1:
+		return _failure("Retry after a rejected first reload must load the initial runtime version.")
 
 	var rejected_empty := FakeReloadContext.new()
 	rejected_empty.entries_by_category = {"empty": {"hot_reloadable": true}}
