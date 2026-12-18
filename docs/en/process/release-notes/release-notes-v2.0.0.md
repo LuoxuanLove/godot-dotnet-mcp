@@ -20,6 +20,8 @@ Legacy discovery-style public tools are no longer treated as the primary entry p
 
 ### 🌊 Streamable HTTP and Stdio
 
+When several clients connect, the editor rotates which client gets the first turn each frame. Large HTTP responses and SSE events are sent in slices so the editor can keep processing input while a client reads slowly. A connection closes after 30 seconds without write progress.
+
 The default endpoint remains `http://127.0.0.1:3000/mcp`, but the endpoint now follows the v2.0 Streamable HTTP shape: protocol and session headers, JSON/SSE `Accept` negotiation, Origin/CORS checks, GET SSE streams, resumable event history, finite POST SSE responses, heartbeat events, queued server-to-client delivery, and `DELETE /mcp` session termination.
 
 Stdio now defaults to newline-delimited JSON-RPC for current MCP clients. Legacy `Content-Length` framing remains available only as an explicit compatibility mode, so older local launchers are not broken while the default transport moves forward.
