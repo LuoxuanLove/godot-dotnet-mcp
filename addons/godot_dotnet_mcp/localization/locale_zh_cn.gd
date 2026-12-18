@@ -33,6 +33,7 @@ const TRANSLATIONS: Dictionary = {
 	"self_diag_last_operation_none": "无",
 	"self_diag_latest_incident": "最近问题：%s",
 	"self_diag_latest_incident_none": "无",
+	"self_diag_unavailable": "暂时无法获取自检数据",
 	"self_diag_empty": "当前没有新的插件自检事件。",
 	"self_diag_category_lifecycle_error": "生命周期",
 	"self_diag_category_reload_conflict": "重载冲突",

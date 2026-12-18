@@ -37,6 +37,7 @@ const TRANSLATIONS: Dictionary = {
 	"self_diag_last_operation_none": "Нет",
 	"self_diag_latest_incident": "Последняя проблема: %s",
 	"self_diag_latest_incident_none": "Нет",
+	"self_diag_unavailable": "Диагностика недоступна",
 	"self_diag_empty": "Недавних инцидентов самодиагностики плагина нет.",
 	"self_diag_category_lifecycle_error": "Жизненный цикл",
 	"self_diag_category_reload_conflict": "Конфликт перезагрузки",

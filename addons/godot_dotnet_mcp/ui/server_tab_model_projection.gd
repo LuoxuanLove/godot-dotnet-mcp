@@ -36,12 +36,14 @@ func project(model: Dictionary) -> Dictionary:
 
 func _build_overview_health_text(self_diagnostics: Dictionary, localization) -> String:
 	var status = str(self_diagnostics.get("status", "ok"))
-	var summary = str(self_diagnostics.get("summary", ""))
+	if self_diagnostics.is_empty():
+		return _get_localized_text(localization, "self_diag_unavailable", "Diagnostics unavailable")
 	var active_incidents = int(self_diagnostics.get("active_incident_count", 0))
 	var status_text = _get_self_diag_status_text(status, localization)
 	if active_incidents > 0:
-		return "%s · %s (%d)" % [status_text, summary, active_incidents]
-	return "%s · %s" % [status_text, summary]
+		var count_text := _get_localized_text(localization, "self_diag_active_incidents", "Active incidents: %d")
+		return "%s · %s" % [status_text, count_text % active_incidents]
+	return status_text
 
 
 func _build_overview_service_text(is_running: bool, settings: Dictionary, host: String, localization) -> String:
@@ -134,7 +136,8 @@ func _get_overview_language_text(current_language: String, localization) -> Stri
 	if current_language.is_empty():
 		current_language = DEFAULT_LANGUAGE
 	if localization != null and localization.has_method("get_language_display_name"):
-		return str(localization.get_language_display_name(current_language, current_language))
+		var language_code := current_language.replace("-", "_")
+		return str(localization.get_language_display_name(language_code, language_code))
 	return current_language.capitalize()
 
 
@@ -160,7 +163,7 @@ func _project_self_diagnostics(model: Dictionary, diagnostics: Dictionary, local
 		return {
 			"badge_text": "",
 			"badge_color": _get_self_diag_status_color("ok"),
-			"summary_text": _get_localized_text(localization, "self_diag_empty", ""),
+			"summary_text": _get_localized_text(localization, "self_diag_unavailable", "Diagnostics unavailable"),
 			"details_text": "",
 			"clear_disabled": true,
 			"copy_text": str(model.get("self_diagnostic_copy_text", ""))
@@ -251,7 +254,7 @@ func _project_language_options(model: Dictionary, localization) -> Array:
 		options.append({
 			"text": _get_language_display_name(localization, language_code, current_language),
 			"value": language_code,
-			"selected": language_code == current_language
+			"selected": language_code.replace("-", "_") == current_language.replace("-", "_")
 		})
 	return options
 

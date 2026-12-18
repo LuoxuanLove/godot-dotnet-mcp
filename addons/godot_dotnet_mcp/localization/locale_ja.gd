@@ -31,6 +31,7 @@ const TRANSLATIONS: Dictionary = {
 	"self_diag_last_operation_none": "なし",
 	"self_diag_latest_incident": "最新の問題: %s",
 	"self_diag_latest_incident_none": "なし",
+	"self_diag_unavailable": "診断データを取得できません",
 	"self_diag_empty": "最近のプラグインの自己診断インシデントはありません。",
 	"self_diag_category_lifecycle_error": "ライフサイクル",
 	"self_diag_category_reload_conflict": "リロード競合",
