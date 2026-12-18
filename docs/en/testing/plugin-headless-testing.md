@@ -192,6 +192,8 @@ Benefits:
 
 ### 2. The suite supports single-case and multi-case runs
 
+Run up to 45 required headless cases per process. Each batch gets a separate 120-second timeout. Isolated cases and editor probes still run individually.
+
 `headless_suite_runner.gd` supports case-level start and end logs, single-case filters, multi-case selection, per-case and suite duration output, per-case cleanup hooks, and suite-level final cleanup.
 
 This is useful for debugging hangs, performance problems, and cleanup issues.

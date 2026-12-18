@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Simplified the Settings layout into compact general and update cards, removed redundant update-policy and repository text, moved the Development branch selector above the update actions, and now show stable and development version histories together in side-by-side panels on wide Docks (stacked on narrow Docks) instead of hiding one channel behind navigation controls.
+- Run up to 45 required headless cases per process. Each batch gets a separate 120-second timeout. Isolated cases and editor probes still run individually.
 - Added a four-language Dock UI style guide covering information hierarchy, spacing, editor-native theme use, action priority, responsive behavior, accessibility, localization, and acceptance checks for every page.
 - Reworked the Settings update area into an integrated version manager with stable and development panels, cached release/tag and branch commit tables, independent source controls, explicit row-level Switch actions, and one-click update guards that refuse rollback or divergent targets unless the user switches manually.
 - Persisted version refs and complete local commit histories across editor restarts. Startup now restores cache only and never requests GitHub; an explicit Refresh List refreshes stable release/tag data, the selected development branch commit data, and the histories used for local one-click verification in the same request cycle.
