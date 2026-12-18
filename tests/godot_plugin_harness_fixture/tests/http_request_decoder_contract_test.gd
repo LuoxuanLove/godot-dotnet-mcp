@@ -5,6 +5,14 @@ const HttpRequestDecoderScript = preload("res://addons/godot_dotnet_mcp/plugin/r
 
 func run_case(_tree: SceneTree) -> Dictionary:
 	var decoder = HttpRequestDecoderScript.new()
+	var unterminated_headers := "GET /mcp HTTP/1.1\r\nX-Large: " + "a".repeat(64 * 1024)
+	var header_limit_result: Dictionary = decoder.decode_pending_request(unterminated_headers)
+	var header_limit_check := _assert_framing_error(header_limit_result, "headers_too_large", "oversized unterminated headers")
+	if not bool(header_limit_check.get("success", false)):
+		return header_limit_check
+	var terminated_header_check := _assert_framing_error(decoder.decode_pending_request(unterminated_headers + "\r\n\r\n"), "headers_too_large", "oversized complete headers")
+	if not bool(terminated_header_check.get("success", false)):
+		return terminated_header_check
 
 	var body := "{\"kind\":\"ping\"}"
 	var content_length_request := (
@@ -112,6 +120,26 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var invalid_chunk_terminator_check := _assert_framing_error(invalid_chunk_terminator, "bad_chunk_terminator", "invalid chunk terminator")
 	if not bool(invalid_chunk_terminator_check.get("success", false)):
 		return invalid_chunk_terminator_check
+	var oversized_chunk_check := _assert_framing_error(decoder.decode_pending_request("POST /mcp HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n100001\r\n"), "body_too_large", "oversized declared chunk")
+	if not bool(oversized_chunk_check.get("success", false)):
+		return oversized_chunk_check
+	var prefix := "POST /mcp HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+	for invalid in [
+		["10000000000000000\r\n\r\n", "body_too_large"],
+		["0\r\nX: " + "a".repeat(65536), "trailers_too_large"],
+		["0\r\nX: " + "a".repeat(65536) + "\r\n\r\n", "trailers_too_large"],
+		["1;" + "a".repeat(131072), "chunk_framing_too_large"],
+	]:
+		var check := _assert_framing_error(decoder.decode_pending_request(prefix + invalid[0]), invalid[1], invalid[1])
+		if not bool(check.get("success", false)):
+			return check
+	var block := "80;ext=1\r\n" + "a".repeat(128) + "\r\n"
+	var full_request := prefix + block.repeat(8192) + "0\r\n\r\n"
+	var full_result: Dictionary = decoder.decode_pending_request(full_request)
+	if str(full_result.get("request_body", "")).length() != 1024 * 1024:
+		return _failure("Chunk framing must leave room for a full 1 MiB decoded payload.")
+	if full_request.length() > preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_transport_service.gd").DEFAULT_MAX_PENDING_REQUEST_BYTES:
+		return _failure("Transport must accept the encoded full-size chunked request.")
 
 	var invalid_headers: Dictionary = decoder.decode_pending_request("\r\n\r\norphan-body")
 	if not bool(invalid_headers.get("ready", false)):

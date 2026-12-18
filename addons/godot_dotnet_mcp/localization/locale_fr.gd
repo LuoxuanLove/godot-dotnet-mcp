@@ -31,6 +31,7 @@ const TRANSLATIONS: Dictionary = {
 	"self_diag_last_operation_none": "Aucun",
 	"self_diag_latest_incident": "Dernier numéro : %s",
 	"self_diag_latest_incident_none": "Aucun",
+	"self_diag_unavailable": "Diagnostic indisponible",
 	"self_diag_empty": "Aucun incident récent d’autodiagnostic du plugin.",
 	"self_diag_category_lifecycle_error": "Cycle de vie",
 	"self_diag_category_reload_conflict": "Conflit de rechargement",

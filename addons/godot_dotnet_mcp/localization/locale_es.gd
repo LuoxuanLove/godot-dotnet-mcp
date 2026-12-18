@@ -31,6 +31,7 @@ const TRANSLATIONS: Dictionary = {
 	"self_diag_last_operation_none": "Ninguno",
 	"self_diag_latest_incident": "Último número: %s",
 	"self_diag_latest_incident_none": "Ninguno",
+	"self_diag_unavailable": "Diagnóstico no disponible",
 	"self_diag_empty": "No hay incidentes recientes de autodiagnóstico del complemento.",
 	"self_diag_category_lifecycle_error": "Ciclo de vida",
 	"self_diag_category_reload_conflict": "Recargar conflicto",

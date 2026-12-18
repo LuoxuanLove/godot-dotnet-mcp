@@ -36,6 +36,7 @@ const TRANSLATIONS: Dictionary = {
 	"self_diag_last_operation_none": "없음",
 	"self_diag_latest_incident": "최근 문제: %s",
 	"self_diag_latest_incident_none": "없음",
+	"self_diag_unavailable": "진단 데이터를 사용할 수 없습니다",
 	"self_diag_empty": "최근 플러그인 자체 진단 문제가 없습니다.",
 	"self_diag_category_lifecycle_error": "수명 주기",
 	"self_diag_category_reload_conflict": "다시 로드 충돌",

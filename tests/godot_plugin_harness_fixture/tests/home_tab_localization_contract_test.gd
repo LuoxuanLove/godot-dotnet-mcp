@@ -29,6 +29,12 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var localization = LocalizationServiceScript.new()
 	localization._init_translations()
 	var supported_locale_codes := localization.get_available_language_codes()
+	for translations in supported_locales:
+		if str(translations.get("self_diag_unavailable", "")).is_empty() or translations.self_diag_unavailable == translations.self_diag_empty:
+			return _failure("Each locale must distinguish missing diagnostics from an empty incident list.")
+	localization.set_language("zh-TW")
+	if localization.get_language() != "zh_TW" or localization.get_text_for("zh-CN", "self_diag_unavailable") != zh_cn.self_diag_unavailable:
+		return _failure("Locale aliases must work for language selection and explicit text lookup.")
 	if str(en.get("tab_server", "")) != "Home":
 		return _failure("English localization should expose the first Dock tab as Home after the service-page-to-homepage migration.")
 	if str(zh_cn.get("tab_server", "")) != "主页":

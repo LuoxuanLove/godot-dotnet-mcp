@@ -52,6 +52,7 @@ class MinimalLocalization extends RefCounted:
 			"status_running": "Running",
 			"status_stopped": "Stopped",
 			"self_diag_empty": "Empty diagnostics",
+			"self_diag_unavailable": "Unavailable",
 			"self_diag_status_ok": "OK",
 			"self_diag_status_warning": "Warning",
 			"self_diag_status_error": "Error",
@@ -64,6 +65,16 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var service = ServerTabModelProjectionServiceScript.new()
 
 	var projected = service.project(_build_primary_model())
+	if projected.overview.health_text != "Warning · Active incidents: 2":
+		return _failure("Overview should use localized status and incident count without the raw diagnostic summary.")
+	var healthy_model := _build_primary_model()
+	healthy_model.self_diagnostics = {"status": "ok", "summary": "Plugin self diagnostics healthy."}
+	healthy_model.current_language = "zh-CN"
+	var healthy: Dictionary = service.project(healthy_model)
+	if not healthy.options.languages[0].selected:
+		return _failure("A hyphenated locale should select its catalog entry.")
+	if healthy.overview.health_text != "OK" or not str(healthy.overview.config_text).ends_with(" · Chinese"):
+		return _failure("Healthy overview should show one status and resolve hyphenated locale names.")
 	var projected_service_text := str((projected.get("overview", {}) as Dictionary).get("service_text", ""))
 	if not projected_service_text.begins_with("Running · http://10.0.0.8:4100/mcp"):
 		return _failure("Server tab projection should preserve the overview service endpoint text.")
@@ -123,6 +134,8 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("Server tab projection should project localized language labels and current selection.")
 
 	var empty_projection = service.project(_build_fallback_model())
+	if empty_projection.overview.health_text != "Unavailable":
+		return _failure("An empty overview must not claim healthy status before diagnostics arrive.")
 	if not ((empty_projection.get("overview", {}) as Dictionary).get("service_risk", {}) as Dictionary).is_empty():
 		return _failure("Server tab projection should not flag the default loopback host as a service bind risk.")
 	var blank_host_projection = service.project(_build_blank_host_model())
@@ -133,8 +146,8 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var empty_self_diagnostics: Dictionary = empty_projection.get("self_diagnostics", {})
 	if str(empty_self_diagnostics.get("badge_text", "")) != "":
 		return _failure("Server tab projection should hide the badge when there are no diagnostics.")
-	if str(empty_self_diagnostics.get("summary_text", "")) != "Empty diagnostics":
-		return _failure("Server tab projection should show the empty-diagnostics copy when there is no data.")
+	if str(empty_self_diagnostics.get("summary_text", "")) != "Unavailable":
+		return _failure("Missing data should have its own localized unavailable state.")
 	if str(empty_self_diagnostics.get("details_text", "")) != "":
 		return _failure("Server tab projection should keep the details area empty when there are no diagnostics.")
 	if not bool(empty_self_diagnostics.get("clear_disabled", false)):

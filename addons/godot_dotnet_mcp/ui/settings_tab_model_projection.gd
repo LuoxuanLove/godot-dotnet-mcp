@@ -546,7 +546,7 @@ func _project_language_options(model: Dictionary, localization) -> Array:
 		options.append({
 			"text": _get_language_display_name(localization, language_code, current_language),
 			"value": language_code,
-			"selected": language_code == current_language
+			"selected": language_code.replace("-", "_") == current_language.replace("-", "_")
 		})
 	return options
 
