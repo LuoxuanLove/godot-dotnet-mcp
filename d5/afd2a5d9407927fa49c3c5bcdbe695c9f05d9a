@@ -1,0 +1,68 @@
+tests/godot_plugin_harness_fixture/tests/tools_tab_rendering_contract_test.gd
+  s_8f17038b33b01e::t_c00af9c5d5b085 199-203,205-219
+  s_8f17038b33b01e::t_fe733c44b18ec4 204
+docs/zh-CN/界面/Dock界面风格规范.md
+  s_8f17038b33b01e::t_004ba98059bce3 3-4
+docs/en/process/release-notes/release-notes-v2.0.0.md
+  s_8f17038b33b01e::t_f32672c7742284 59-60
+docs/zh-CN/流程/发布说明/发布说明-v2.0.0.md
+  s_8f17038b33b01e::t_f32672c7742284 59-60
+docs/ja/インターフェース/Dock-UIスタイルガイド.md
+  s_8f17038b33b01e::t_004ba98059bce3 3-4
+docs/ja/プロセス/リリースノート/リリースノート-v2.0.0.md
+  s_8f17038b33b01e::t_f32672c7742284 59-60
+addons/godot_dotnet_mcp/ui/server_tab.gd
+  s_8f17038b33b01e::t_c76d6346cbf31a 48-53,302,319
+  s_8f17038b33b01e::t_23dd0f5f08086b 22,74,239,310,314-315,332
+addons/godot_dotnet_mcp/ui/config_tab.gd
+  s_8f17038b33b01e::t_9106f176135684 279-280,427
+docs/ja/変更履歴.md
+  s_8f17038b33b01e::t_7d21afd9a61fd2 11
+addons/godot_dotnet_mcp/ui/mcp_dock.gd
+  s_8f17038b33b01e::t_b1f93589a47ca0 56,73-74,102,450-471,488-489
+docs/en/interface/dock-ui-style-guide.md
+  s_8f17038b33b01e::t_004ba98059bce3 3-4
+docs/ko/프로세스/릴리스-노트/릴리스-노트-v2.0.0.md
+  s_8f17038b33b01e::t_f32672c7742284 59-60
+addons/godot_dotnet_mcp/ui/mcp_dock.tscn
+  s_8f17038b33b01e::t_8eb346571b9dfd 26,39-43
+  s_8f17038b33b01e::t_42fe6fb922ee1c 44
+tests/godot_plugin_harness_fixture/tests/mcp_dock_settings_tab_contract_test.gd
+  s_8f17038b33b01e::t_acf11fef708f07 351-369
+  s_8f17038b33b01e::t_52488e6bcc4d87 163-180
+tests/godot_plugin_harness_fixture/tests/mcp_catalog_tab_rendering_contract_test.gd
+  s_8f17038b33b01e::t_1b00e46e4da658 160-174
+addons/godot_dotnet_mcp/ui/mcp_catalog_tab.gd
+  s_8f17038b33b01e::t_1e997bd69777ee 341-352
+addons/godot_dotnet_mcp/ui/tools_tab.gd
+  s_8f17038b33b01e::t_7789917bbc5816 94,120-131,1100,1144-1147
+addons/godot_dotnet_mcp/ui/server_panel.tscn
+  s_8f17038b33b01e::t_f98e1401b7cbd9 49,160
+  s_8f17038b33b01e::t_a70e7e27bfeede 106,116,126,136,146
+tests/godot_plugin_harness_fixture/tests/config_tab_rendering_contract_test.gd
+  s_8f17038b33b01e::t_97aa6261d37c9e 176-177,185-186
+docs/ko/변경-로그.md
+  s_8f17038b33b01e::t_7d21afd9a61fd2 11
+docs/ko/인터페이스/Dock-UI-스타일-가이드.md
+  s_8f17038b33b01e::t_004ba98059bce3 3-4
+docs/en/CHANGELOG.md
+  s_8f17038b33b01e::t_cd4f02796f661c 11
+docs/zh-CN/变更日志.md
+  s_8f17038b33b01e::t_78db89087daa62 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d5afd2a5d9407927fa49c3c5bcdbe695c9f05d9a",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
