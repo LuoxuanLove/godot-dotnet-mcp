@@ -24,12 +24,19 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}\godot-dotnet-10
         with:
           dotnet-version: '10.0.x'
 
       - name: Run Godot 4.8 managed editor smoke
         shell: pwsh
         run: |
+          # Godot allows LatestMajor roll-forward. Give hostfxr only the .NET 10 installation.
+          $env:DOTNET_ROOT = Join-Path $env:RUNNER_TEMP 'godot-dotnet-10'
+          $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
+          $env:PATH = "$env:DOTNET_ROOT;$env:PATH"
+          & "$env:DOTNET_ROOT\dotnet.exe" --list-runtimes
           $archive = Join-Path $env:RUNNER_TEMP 'godot48.zip'
           $destination = Join-Path $env:RUNNER_TEMP 'godot48'
           curl.exe --fail --location --retry 3 --max-time 240 --output $archive 'https://downloads.godotengine.org/?version=4.8&flavor=stable&slug=mono_win64.zip&platform=windows.64'
