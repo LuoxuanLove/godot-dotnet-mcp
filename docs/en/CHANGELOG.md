@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Editor screen switching now checks dock visibility on Godot 4.8 and reports an unknown current screen when several main docks are visible.
 - Simplified the Settings layout into compact general and update cards, removed redundant update-policy and repository text, moved the Development branch selector above the update actions, and now show stable and development version histories together in side-by-side panels on wide Docks (stacked on narrow Docks) instead of hiding one channel behind navigation controls.
 - Added a four-language Dock UI style guide covering information hierarchy, spacing, editor-native theme use, action priority, responsive behavior, accessibility, localization, and acceptance checks for every page.
 - Reworked the Settings update area into an integrated version manager with stable and development panels, cached release/tag and branch commit tables, independent source controls, explicit row-level Switch actions, and one-click update guards that refuse rollback or divergent targets unless the user switches manually.

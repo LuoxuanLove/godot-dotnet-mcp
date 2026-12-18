@@ -56,6 +56,7 @@ Clean install validation now checks both sides of that contract: exported addon 
 
 ### 🛠️ Tooling, Catalogs, and Compatibility
 
+- Editor screen switching now checks dock visibility on Godot 4.8 and reports an unknown current screen when several main docks are visible.
 `tools/list` now returns a flat callable tool list with input schema, output schema, annotations, and JSON Schema 2020-12 metadata. Tree/group presentation data moves to catalog resources and shared Dock presentation snapshots.
 
 Catalog snapshots, catalog resources, `/api/tools`, Dock model metadata, Tools tab previews, search, and schema-copy paths use `ToolCatalogManifest` and `ToolCatalogSnapshotService` as the shared catalog fact path. This reduces drift between client discovery, HTTP diagnostics, and editor UI previews.

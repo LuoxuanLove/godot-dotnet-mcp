@@ -527,6 +527,29 @@ class FakeSelection:
 		return _nodes
 
 
+class FakeScreenDock:
+	extends RefCounted
+
+	var visible := false
+	var ignore_activation := false
+
+	func make_visible() -> void:
+		if not ignore_activation:
+			visible = true
+
+	func is_visible_in_tree() -> bool:
+		return visible
+
+
+class FakeDockInterface:
+	extends RefCounted
+
+	var docks := {"2D": FakeScreenDock.new(), "Script": FakeScreenDock.new()}
+
+	func get_dock_by_name(label: String):
+		return docks.get(label)
+
+
 class FakeEditorInterface:
 	extends RefCounted
 
@@ -652,6 +675,28 @@ var _scene_root: Node = null
 
 func run_case(tree: SceneTree) -> Dictionary:
 	var executor = EditorExecutorScript.new()
+	var dock_interface := FakeDockInterface.new()
+	executor.configure_context({"editor_interface": dock_interface})
+	var dock_list: Dictionary = executor.execute("status", {"action": "list_main_screens"})
+	if dock_list.get("data", {}).get("available", []) != ["2D", "Script"]:
+		return _failure("Dock discovery must only expose registered screens.")
+	var request := {"action": "set_main_screen", "screen": "script"}
+	dock_interface.docks.Script.ignore_activation = true
+	var rejected: Dictionary = executor.execute("status", request)
+	if rejected.get("success", true) or rejected.get("data", {}).get("switch_verified", true):
+		return _failure("A hidden dock must fail switch verification.")
+	dock_interface.docks.Script.ignore_activation = false
+	var activated: Dictionary = executor.execute("status", request)
+	if not activated.get("success", false) or not activated.data.switch_verified or activated.data.visible_button_found or activated.data.current_screen != "Script":
+		return _failure("A hidden Script dock must open with verified visibility and no button.")
+	dock_interface.docks["2D"].visible = true
+	var split: Dictionary = executor.execute("status", {"action": "get_main_screen"})
+	if split.data.current_screen != "" or split.data.current_screen_source != "unavailable":
+		return _failure("Split docks cannot identify a single current screen from visibility.")
+	executor.configure_context({"editor_interface": RefCounted.new()})
+	var unsupported: Dictionary = executor.execute("status", request)
+	if unsupported.get("success", true) or unsupported.get("data", {}).get("switch_requested", true):
+		return _failure("Missing editor activation APIs must return a structured failure.")
 	var executor_base_script = executor.get_script().get_base_script()
 	if executor_base_script == null or str(executor_base_script.resource_path) != "res://addons/godot_dotnet_mcp/tools/base_tools.gd":
 		return _failure("editor/executor.gd should own the editor implementation and extend base_tools.gd directly.")
