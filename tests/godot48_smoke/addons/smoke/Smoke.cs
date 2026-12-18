@@ -4,9 +4,10 @@ public partial class Smoke : Node
 {
     public override void _Ready()
     {
-        if (System.Environment.Version.Major != 10)
+        var framework = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription;
+        if (!framework.StartsWith(".NET 10.", System.StringComparison.Ordinal) || framework.Contains('-'))
         {
-            GD.PushError($"Unexpected runtime: {System.Environment.Version}");
+            GD.PushError($"Unexpected runtime: {framework}");
             GetTree().Quit(1);
             return;
         }

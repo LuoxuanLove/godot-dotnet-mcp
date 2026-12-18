@@ -29,7 +29,13 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Run Godot 4.8 managed editor smoke
+      - name: Cache Godot 4.8
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\godot48
+          key: ${{ runner.os }}-godot-4.8-stable-mono-win64-v1
+
+      - name: Run Godot 4.8 editor and runtime checks
         shell: pwsh
         run: |
           # Godot allows LatestMajor roll-forward. Give hostfxr only the .NET 10 installation.
@@ -39,11 +45,22 @@ jobs:
           & "$env:DOTNET_ROOT\dotnet.exe" --list-runtimes
           $archive = Join-Path $env:RUNNER_TEMP 'godot48.zip'
           $destination = Join-Path $env:RUNNER_TEMP 'godot48'
-          curl.exe --fail --location --retry 3 --max-time 240 --output $archive 'https://downloads.godotengine.org/?version=4.8&flavor=stable&slug=mono_win64.zip&platform=windows.64'
-          if ($LASTEXITCODE -ne 0) { throw 'Godot 4.8 download failed.' }
-          Expand-Archive -LiteralPath $archive -DestinationPath $destination
-          $engine = Get-ChildItem -LiteralPath $destination -Recurse -File -Filter 'Godot_v4.8-stable_mono_win64_console.exe'
-          .\scripts\test_godot48_smoke.ps1 -GodotPath $engine.FullName
+          $engine = Join-Path $destination 'Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64_console.exe'
+          if (-not (Test-Path -LiteralPath $engine -PathType Leaf)) {
+            curl.exe --fail --location --proto-redir '=https' --retry 3 --max-time 240 --output $archive 'https://downloads.godotengine.org/?version=4.8&flavor=stable&slug=mono_win64.zip&platform=windows.64'
+            if ($LASTEXITCODE -ne 0) { throw 'Godot 4.8 download failed.' }
+            Expand-Archive -LiteralPath $archive -DestinationPath $destination -Force
+          }
+          .\scripts\test_godot48_smoke.ps1 -GodotPath $engine
+
+      - name: Upload Godot 4.8 probe logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot48-probes-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tmp/godot48-*/**/probe.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   validate-plugin-harness:
     runs-on: windows-2025

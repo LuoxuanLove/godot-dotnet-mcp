@@ -28,9 +28,11 @@ function Invoke-SmokeProbe([string]$Project, [string]$Marker, [string[]]$Options
         ForEach-Object { $_.ToString() }
     $exitCode = $LASTEXITCODE
     $output | Select-Object -First 25 | Write-Host
+    $errorsFound = @($output -match 'SCRIPT ERROR:|^ERROR:')
     if ($exitCode -ne 0 -or -not ($output -match '^Godot Engine v4\.8\.') -or
-        $output -match 'SCRIPT ERROR:|^ERROR:' -or $output -notcontains $Marker) {
-        throw "Godot 4.8 probe failed (exit $exitCode, expected $Marker). See $Project/probe.log."
+        $errorsFound.Count -gt 0 -or $output -notcontains $Marker) {
+        $details = ($errorsFound | Select-Object -First 10) -join [Environment]::NewLine
+        throw "Godot 4.8 probe failed (exit $exitCode, expected $Marker). See $Project/probe.log. $details"
     }
 }
 
@@ -50,4 +52,12 @@ try {
 }
 finally {
     Pop-Location
+}
+
+# Only discard the new, successful run. Failed probes retain their logs.
+$stageItem = Get-Item -LiteralPath $stage -Force
+if ($stageItem.Parent.FullName -eq (Join-Path $repo "tmp") -and
+    $stageItem.Name -match '^godot48-[0-9a-f]{32}$' -and
+    -not ($stageItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    Remove-Item -LiteralPath $stageItem.FullName -Recurse -Force
 }

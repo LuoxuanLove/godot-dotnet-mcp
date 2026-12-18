@@ -22,6 +22,17 @@ Run `./scripts/test_godot48_smoke.ps1 -GodotPath <console-exe>` with Godot 4.8 .
 ## Current File Layout
 
 ```text
+tests/godot48_smoke/
+  editor.godot
+  project.godot
+  global.json
+  Godot48Smoke.csproj
+  Smoke.tscn
+  addons/smoke/
+    plugin.cfg
+    probe.gd
+    Smoke.cs
+
 tests/godot_plugin_harness/
 ├─ GodotPluginHarness.csproj
 └─ Program.cs
