@@ -1,0 +1,41 @@
+docs/ko/프로세스/릴리스-노트/릴리스-노트-v2.0.0.md
+  s_8f17038b33b01e::t_5ed22e25ba67e9 61
+  s_8f17038b33b01e::t_e24566fc1f9fd0 62
+docs/zh-CN/变更日志.md
+  s_8f17038b33b01e::t_5ed22e25ba67e9 26
+docs/en/CHANGELOG.md
+  s_8f17038b33b01e::t_5ed22e25ba67e9 25
+docs/ko/변경-로그.md
+  s_8f17038b33b01e::t_5ed22e25ba67e9 25
+docs/ja/プロセス/リリースノート/リリースノート-v2.0.0.md
+  s_8f17038b33b01e::t_5ed22e25ba67e9 61
+  s_8f17038b33b01e::t_0c8e560ef1c398 62
+docs/ja/変更履歴.md
+  s_8f17038b33b01e::t_5ed22e25ba67e9 25
+docs/en/process/release-notes/release-notes-v2.0.0.md
+  s_8f17038b33b01e::t_5ed22e25ba67e9 61
+  s_8f17038b33b01e::t_253fa251c54810 62
+tests/godot_plugin_harness_fixture/tests/tool_loader_reload_service_contract_test.gd
+  s_8f17038b33b01e::t_5ed22e25ba67e9 206-223
+addons/godot_dotnet_mcp/tools/core/tool_loader_reload_service.gd
+  s_8f17038b33b01e::t_5ed22e25ba67e9 30-34,43,67,117-125
+docs/zh-CN/流程/发布说明/发布说明-v2.0.0.md
+  s_8f17038b33b01e::t_5ed22e25ba67e9 61
+  s_8f17038b33b01e::t_54d5292fdb9708 62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "82efa30c82048d73f2d50d2fcad05faf2175479d",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
