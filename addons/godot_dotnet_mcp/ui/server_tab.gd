@@ -9,7 +9,6 @@ signal clear_self_diagnostics_requested
 signal copy_requested(text: String, source: String)
 
 const ServerTabModelProjectionServiceScript = preload("res://addons/godot_dotnet_mcp/ui/server_tab_model_projection.gd")
-const LAYOUT_WIDTH_BUCKET := 48.0
 const STATUS_LABEL_WIDTH := 96.0
 
 @onready var _self_diag_title: Label = get_node_or_null("Scroll/Margin/Content/DiagnosticsCard/DiagnosticsCardMargin/DiagnosticsCardBody/SelfDiagnosticsHeader/SelfDiagnosticsTitle") as Label
@@ -54,7 +53,6 @@ const STATUS_LABEL_WIDTH := 96.0
 ]
 
 var _current_scale := -1.0
-var _current_layout_key := -1
 var _layout_update_queued := false
 var _self_diag_copy_text := ""
 var _is_running := false
@@ -143,6 +141,7 @@ func apply_model(model: Dictionary) -> void:
 
 	_self_diag_copy_text = str(self_diagnostics.get("copy_text", ""))
 	_apply_projected_self_diagnostics(self_diagnostics, localization)
+	_on_resized()
 
 
 func _apply_pending_model() -> void:
@@ -222,7 +221,6 @@ func _get_content_node() -> VBoxContainer:
 
 func _apply_editor_scale(scale: float) -> void:
 	_current_scale = scale
-	_current_layout_key = -1
 
 	if _margin == null or _content == null:
 		return
@@ -258,23 +256,9 @@ func _apply_responsive_layout() -> void:
 	if available_width <= 0.0:
 		return
 	var scale: float = _current_scale if _current_scale > 0.0 else 1.0
-	var bucket_size: float = max(16.0, LAYOUT_WIDTH_BUCKET * scale)
-	var layout_bucket: int = int(floor(available_width / bucket_size))
 
 	var ultra_narrow_layout: bool = available_width < 360.0 * scale
 	var narrow_layout: bool = available_width < 560.0 * scale
-	var compact_layout: bool = available_width < 720.0 * scale
-	var layout_mode := 0
-	if ultra_narrow_layout:
-		layout_mode += 1
-	if narrow_layout:
-		layout_mode += 2
-	if compact_layout:
-		layout_mode += 4
-	var layout_key := layout_bucket * 100 + layout_mode * 10
-	if _current_layout_key == layout_key:
-		return
-	_current_layout_key = layout_key
 
 	var horizontal_margin: float = 10.0 * scale if ultra_narrow_layout else (12.0 * scale if narrow_layout else 14.0 * scale)
 	var vertical_margin: float = 12.0 * scale
@@ -305,12 +289,10 @@ func _apply_responsive_layout() -> void:
 		_overview_buttons_center.custom_minimum_size.x = 0.0
 	if _overview_buttons != null:
 		_overview_buttons.custom_minimum_size.x = 0.0
-		_overview_buttons.vertical = ultra_narrow_layout
 	if _status_grid != null:
 		_status_grid.custom_minimum_size.x = 0.0
 
 	var diagnostics_header := _self_diag_title.get_parent() as BoxContainer
-	diagnostics_header.vertical = ultra_narrow_layout
 	var status_titles = [_server_state_title, _endpoint_title, _connections_title, _requests_title, _last_request_title]
 	for title_label in status_titles:
 		title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -329,6 +311,29 @@ func _apply_responsive_layout() -> void:
 	for button in [_self_diag_copy_button, _self_diag_clear_button]:
 		button.custom_minimum_size.y = 0.0
 		button.custom_minimum_size.x = 0.0 if ultra_narrow_layout else 72.0 * scale
+	_overview_buttons.vertical = ultra_narrow_layout or _horizontal_children_width(_overview_buttons) > _card_content_width(_status_card_margin, available_width)
+	diagnostics_header.vertical = ultra_narrow_layout or _horizontal_children_width(diagnostics_header) > _card_content_width(_diagnostics_card_margin, available_width)
+
+
+func _horizontal_children_width(container: BoxContainer) -> float:
+	var width := 0.0
+	var visible_children := 0
+	for child in container.get_children():
+		if child is Control and child.visible:
+			width += child.get_combined_minimum_size().x
+			visible_children += 1
+	return width + maxi(visible_children - 1, 0) * container.get_theme_constant("separation")
+
+
+func _card_content_width(card_margin: MarginContainer, page_width: float) -> float:
+	var scroll := get_node("Scroll") as ScrollContainer
+	var scrollbar := scroll.get_v_scroll_bar()
+	var width := page_width
+	if scrollbar.visible:
+		width -= scrollbar.get_combined_minimum_size().x
+	for margin_node in [_margin, card_margin]:
+		width -= margin_node.get_theme_constant("margin_left") + margin_node.get_theme_constant("margin_right")
+	return maxf(width, 0.0)
 
 
 func _apply_visual_style(scale: float) -> void:

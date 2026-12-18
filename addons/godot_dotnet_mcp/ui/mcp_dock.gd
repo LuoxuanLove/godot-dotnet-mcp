@@ -484,10 +484,16 @@ func _update_navigation_layout() -> void:
 	required_width += maxi(bar.tab_count - 1, 0) * bar.get_theme_constant("tab_separation")
 	var use_selector := required_width > int(bar.size.x)
 	if _page_selector.visible != use_selector or _tab_container.tabs_visible == use_selector:
+		var navigation_had_focus := _page_selector.has_focus() or bar.has_focus()
 		_page_selector.visible = use_selector
 		_tab_container.tabs_visible = not use_selector
 		if not use_selector:
 			bar.ensure_tab_visible(0)
+		if navigation_had_focus:
+			if use_selector:
+				_page_selector.grab_focus()
+			else:
+				bar.grab_focus()
 		_queue_navigation_layout()
 	if _page_selector.item_count > _tab_container.current_tab and _page_selector.selected != _tab_container.current_tab:
 		_page_selector.select(_tab_container.current_tab)

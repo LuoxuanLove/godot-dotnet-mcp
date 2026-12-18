@@ -178,12 +178,15 @@ func run_case(tree: SceneTree) -> Dictionary:
 	if not page_popup.visible or page_popup.get_focused_item() != 3:
 		return _failure("A same-title model refresh must preserve keyboard focus in the open page selector.")
 	page_popup.hide()
+	selector.grab_focus()
 	_instance.size = Vector2(1200, 700)
 	await tree.process_frame
 	await tree.process_frame
 	_instance.call("_update_navigation_layout")
 	if selector.visible or not tab_container.tabs_visible:
 		return _failure("Wide Docks must restore the ordinary native tab bar.")
+	if not tab_container.get_tab_bar().has_focus():
+		return _failure("Expanding compact navigation must transfer its keyboard focus to the tab bar.")
 	var tab_background := StyleBoxEmpty.new()
 	tab_background.content_margin_left = 35
 	tab_background.content_margin_right = 55
@@ -202,10 +205,13 @@ func run_case(tree: SceneTree) -> Dictionary:
 	tab_container.remove_theme_stylebox_override("tabbar_background")
 	tab_container.remove_theme_constant_override("side_margin")
 	tab_bar.remove_theme_constant_override("tab_separation")
+	tab_bar.grab_focus()
 	_instance.size = Vector2(280, 700)
 	await tree.process_frame
 	await tree.process_frame
 	_instance.call("_update_navigation_layout")
+	if not selector.has_focus():
+		return _failure("Shrinking expanded navigation must transfer its keyboard focus to the selector.")
 	selector.item_selected.emit(2)
 	if tab_container.current_tab != 2:
 		return _failure("The compact page selector must activate the selected tab.")
@@ -404,12 +410,15 @@ func run_case(tree: SceneTree) -> Dictionary:
 			var actions := server_tab.find_child("OverviewButtons", true, false) as BoxContainer
 			var diagnostics := server_tab.find_child("SelfDiagnosticsHeader", true, false) as BoxContainer
 			var narrow: bool = width < 360
-			if status_row.vertical != narrow or actions.vertical != narrow or diagnostics.vertical != narrow:
-				return _failure("Home forms and actions must share the ultra-narrow breakpoint at every editor scale.")
+			if status_row.vertical != narrow or (narrow and (not actions.vertical or not diagnostics.vertical)):
+				return _failure("Home forms and actions must stack at ultra-narrow widths at every editor scale.")
 			if narrow and (server_tab.find_child("ServerStateTitle", true, false) as Label).custom_minimum_size.x != 0:
 				return _failure("Stacked Home values must not reserve a horizontal label column.")
-			if narrow and server_tab.get("_content").size.x > server_tab.size.x + 1:
+			if server_tab.get("_content").size.x > server_tab.size.x + 1:
 				return _failure("Stacked Home content must fit the viewport with a long localized warning header.")
+			for action_button in actions.get_children():
+				if action_button.get_global_rect().end.x > server_tab.get_global_rect().end.x + 1:
+					return _failure("Every localized Home action must remain within the viewport at all matrix widths.")
 
 	return {"name": "mcp_dock_settings_tab_contracts", "success": true, "error": ""}
 
