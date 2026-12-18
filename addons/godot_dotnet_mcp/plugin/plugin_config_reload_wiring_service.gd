@@ -45,6 +45,11 @@ func schedule_plugin_reenable_deferred(context: Dictionary, acknowledgement_id: 
 
 
 func _finish_after_responses(tree, callback: Callable, acknowledgement_id: String) -> void:
+	# Deferred tool completion is collected on the next process frame. A long
+	# frame can fire the stabilization timer before the response is registered.
+	if not acknowledgement_id.is_empty():
+		await tree.process_frame
+		await tree.process_frame
 	while callback.is_valid() and WriteBuffer.reload_pending(acknowledgement_id):
 		await tree.process_frame
 	WriteBuffer.expect_reload("")

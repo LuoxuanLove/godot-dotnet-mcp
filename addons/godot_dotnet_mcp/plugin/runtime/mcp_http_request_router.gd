@@ -376,13 +376,14 @@ func _build_mcp_sse_stream_response(headers: Dictionary) -> Dictionary:
 	var events := _sse_events_after_cursor(session_id, last_event_id)
 	if events.is_empty():
 		events = [event]
-	var response_events := events.duplicate(true)
+	var response_events := events.duplicate()
 	if last_event_id.is_empty():
 		response_events.push_front(_build_sse_endpoint_event(headers))
 	var prefix := MCPHttpSseEventQueueScript.format_prefix(response_events)
 	var next_event_index := _sse_event_count(session_id)
-	if not last_event_id.is_empty():
-		next_event_index -= response_events.size() - int(prefix.count)
+	var resume := _sse_resume_status(session_id, last_event_id)
+	if resume.get("found", false) and int(resume.get("event_count_after_cursor", 0)) > 0:
+		next_event_index = int(resume.start_index) + int(prefix.count)
 	return {
 		"status": 200,
 		"_stream_mode": "sse",

@@ -50,7 +50,6 @@ func append_event(session_id: String, event_name: String, payload: Variant, id_p
 	if byte_count > mini(_max_history_bytes, _max_event_bytes) or not WriteBuffer.can_admit(byte_count + ENVELOPE_ALLOWANCE):
 		return {}
 	_touch_session(normalized_session)
-	_reserve_history(byte_count)
 	_issued_sessions[normalized_session] = true
 	_terminated_sessions.erase(normalized_session)
 	_remember_session_id_prefix(normalized_session, id_prefix)
@@ -58,6 +57,7 @@ func append_event(session_id: String, event_name: String, payload: Variant, id_p
 	var log := _log_ref_for_session(normalized_session)
 	if log.size() >= MAX_EVENTS_PER_SESSION:
 		_drop_oldest(normalized_session)
+	_reserve_history(byte_count)
 	if not _event_sizes.has(normalized_session):
 		_event_sizes[normalized_session] = []
 	_event_sizes[normalized_session].append(byte_count)
@@ -133,12 +133,27 @@ func events_after_cursor(session_id: String, last_event_id: String) -> Array:
 	for index in range(log.size()):
 		var event = log[index]
 		if event is Dictionary and str((event as Dictionary).get("id", "")) == cursor:
-			return (log.slice(index + 1) as Array).duplicate(true)
+			return _delivery_slice(_normalize_session_id(session_id), log, index + 1)
 	return []
 
 
 func events_since_index(session_id: String, start_index: int) -> Array:
-	return events_since_index_with_cursor(session_id, start_index).get("events", [])
+	var session := _normalize_session_id(session_id)
+	var log := _log_ref_for_session(session, false)
+	var start := clampi(start_index - int(_event_base_indices.get(session, 0)), 0, log.size())
+	return log.slice(start, log.size(), 1, true)
+
+
+func _delivery_slice(session: String, log: Array, start: int) -> Array:
+	var sizes: Array = _event_sizes.get(session, [])
+	var end := start
+	var total := 0
+	while end < log.size():
+		total += int(sizes[end])
+		if total > DELIVERY_BYTES and end > start:
+			break
+		end += 1
+	return log.slice(start, end, 1, true)
 
 
 func events_since_index_with_cursor(session_id: String, start_index: int) -> Dictionary:
@@ -147,9 +162,10 @@ func events_since_index_with_cursor(session_id: String, start_index: int) -> Dic
 	var base_index := int(_event_base_indices.get(normalized_session, 0))
 	var end_index := base_index + log.size()
 	var bounded_start: int = clamp(start_index, base_index, end_index)
+	var events := _delivery_slice(normalized_session, log, bounded_start - base_index)
 	return {
-		"events": (log.slice(bounded_start - base_index) as Array).duplicate(true),
-		"next_index": end_index,
+		"events": events,
+		"next_index": bounded_start + events.size(),
 		"start_index": bounded_start,
 		"base_index": base_index
 	}
