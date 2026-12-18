@@ -1,0 +1,19 @@
+docs/ko/테스트/스모크-테스트와-지속적-통합.md
+  s_8f17038b33b01e::t_8b1e7d1e4ece8e 80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2e343e4ec85961e89cb4b062a4df4dc1bdb349e1",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
