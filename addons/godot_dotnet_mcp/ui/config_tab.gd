@@ -276,8 +276,8 @@ func _create_client_card(client: Dictionary, supports_write: bool, localization,
 
 		var content_copy_button = Button.new()
 		content_copy_button.name = "ClientConfigContentCopyButton"
-		content_copy_button.visible = false
-		content_copy_button.focus_mode = Control.FOCUS_NONE
+		content_copy_button.visible = true
+		content_copy_button.focus_mode = Control.FOCUS_ALL
 		content_copy_button.mouse_filter = Control.MOUSE_FILTER_PASS
 		content_copy_button.set_meta("client_id", client_id)
 		content_copy_button.tooltip_text = localization.get_text("btn_copy")
@@ -424,8 +424,7 @@ func _hide_content_copy_button_if_outside(panel_ref: WeakRef, button_ref: WeakRe
 	var copy_button = button_ref.get_ref() as Button
 	if content_panel == null or copy_button == null or not is_instance_valid(content_panel) or not is_instance_valid(copy_button):
 		return
-	if force_hide or not _is_mouse_inside_content_copy_target(content_panel, copy_button):
-		copy_button.visible = false
+	copy_button.visible = true
 
 
 func _is_mouse_inside_content_copy_target(content_panel: PanelContainer, copy_button: Button) -> bool:

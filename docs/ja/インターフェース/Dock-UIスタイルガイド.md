@@ -1,5 +1,7 @@
 # Dock UI スタイルガイド
 
+タブ名が収まらない場合は全ページを含むネイティブ OptionButton を使用します。設定コピーはキーボード操作可能にし、カタログの選択行は Enter でプレビュー、Shift+F10 または Menu で操作を開きます。
+
 このガイドは、Godot .NET MCP のすべての Dock ページに適用する共通の visual / interaction contract です。新規ページや既存ページの大きな変更は、editor limitation を記録して focused test で保護する場合を除き、この規則に従います。
 
 ## 基本原則

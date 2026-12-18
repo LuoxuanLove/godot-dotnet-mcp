@@ -53,6 +53,7 @@ signal copy_requested(text: String, source: String)
 @onready var _title_label: Label = %TitleLabel
 @onready var _status_label: Label = %StatusLabel
 @onready var _tab_container: TabContainer = %TabContainer
+@onready var _page_selector: OptionButton = %PageSelector
 var _current_scale := -1.0
 var _server_tab: Control
 var _tools_tab: Control
@@ -69,6 +70,8 @@ func _ready() -> void:
 	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_ensure_tabs()
 	_tab_container.tab_changed.connect(_on_tab_changed)
+	_page_selector.item_selected.connect(_on_page_selected)
+	resized.connect(_update_navigation_layout)
 	_connect_server_tab()
 
 func apply_model(model: Dictionary) -> void:
@@ -96,6 +99,7 @@ func apply_model(model: Dictionary) -> void:
 		_ensure_tab_instance(current_tab)
 		_tab_container.current_tab = current_tab
 	_apply_visible_tab_models(model)
+	_update_navigation_layout()
 
 
 func _apply_visible_tab_models(model: Dictionary) -> void:
@@ -443,6 +447,28 @@ func _apply_tab_titles(model: Dictionary) -> void:
 	_tab_container.set_tab_title(TAB_PROMPTS, localization.get_text("tab_prompts"))
 	_tab_container.set_tab_title(TAB_CONFIG, localization.get_text("tab_config"))
 	_tab_container.set_tab_title(TAB_SETTINGS, localization.get_text("tab_settings"))
+	_page_selector.clear()
+	for index in range(TAB_COUNT):
+		_page_selector.add_item(_tab_container.get_tab_title(index))
+	_page_selector.select(_tab_container.current_tab)
+
+
+func _update_navigation_layout() -> void:
+	if _tab_container == null or _page_selector == null:
+		return
+	var bar := _tab_container.get_tab_bar()
+	var required_width := 0.0
+	for index in range(bar.tab_count):
+		required_width += bar.get_tab_rect(index).size.x
+	var use_selector := size.x > 0 and size.x < required_width + 16 * maxf(_current_scale, 1.0)
+	_page_selector.visible = use_selector
+	_tab_container.tabs_visible = not use_selector
+	if _page_selector.item_count > _tab_container.current_tab:
+		_page_selector.select(_tab_container.current_tab)
+
+
+func _on_page_selected(index: int) -> void:
+	_tab_container.current_tab = index
 
 
 func focus_active_panel() -> void:
@@ -459,6 +485,8 @@ func _on_tab_changed(index: int) -> void:
 	if _suppress_tab_changed:
 		return
 	_ensure_tab_instance(index)
+	if _page_selector.item_count > index:
+		_page_selector.select(index)
 	current_tab_changed.emit(index)
 	if not _last_model.is_empty():
 		_apply_tab_model(_get_tab_for_index(index), _last_model)

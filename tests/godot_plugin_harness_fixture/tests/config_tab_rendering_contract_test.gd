@@ -173,8 +173,8 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var content_panel_ref: WeakRef = weakref(content_panel)
 	var copy_button_ref: WeakRef = weakref(copy_button)
 	_instance.call("_hide_content_copy_button_if_outside", content_panel_ref, copy_button_ref, true)
-	if copy_button.visible:
-		return _failure("Config tab content copy button should stay hidden while the mouse is outside the content panel.")
+	if not copy_button.visible or copy_button.focus_mode != Control.FOCUS_ALL:
+		return _failure("Config copy must remain visible and keyboard focusable outside the content panel.")
 	_instance.call("_show_content_copy_button", copy_button_ref)
 	if not copy_button.visible:
 		return _failure("Config tab content copy button should become visible while the mouse hovers inside the content panel.")
@@ -182,8 +182,8 @@ func run_case(tree: SceneTree) -> Dictionary:
 	if not copy_button.visible:
 		return _failure("Config tab content copy button should remain visible while hover state is refreshed.")
 	_instance.call("_hide_content_copy_button_if_outside", content_panel_ref, copy_button_ref, true)
-	if copy_button.visible:
-		return _failure("Config tab content copy button should hide after the mouse leaves the content panel.")
+	if not copy_button.visible:
+		return _failure("Config copy must remain discoverable after the pointer leaves.")
 	if copy_button.mouse_filter != Control.MOUSE_FILTER_PASS:
 		return _failure("Config tab content copy button should receive clicks without breaking parent hover state.")
 	_instance.apply_model(base_model)

@@ -19,7 +19,7 @@ const STATUS_LABEL_WIDTH := 96.0
 @onready var _self_diag_summary: Label = get_node_or_null("Scroll/Margin/Content/DiagnosticsCard/DiagnosticsCardMargin/DiagnosticsCardBody/SelfDiagnosticsSummary") as Label
 @onready var _self_diag_details: Label = get_node_or_null("Scroll/Margin/Content/DiagnosticsCard/DiagnosticsCardMargin/DiagnosticsCardBody/SelfDiagnosticsDetails") as Label
 @onready var _self_diag_divider: HSeparator = get_node_or_null("Scroll/Margin/Content/DiagnosticsCard/DiagnosticsCardMargin/DiagnosticsCardBody/SelfDiagnosticsDivider") as HSeparator
-@onready var _overview_buttons: HBoxContainer = get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/OverviewButtonsCenter/OverviewButtons") as HBoxContainer
+@onready var _overview_buttons: BoxContainer = get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/OverviewButtonsCenter/OverviewButtons") as BoxContainer
 @onready var _state_value: Label = get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/ServerStateRow/ServerStateValue") as Label
 @onready var _endpoint_value: Label = get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/EndpointRow/EndpointValue") as Label
 @onready var _connections_value: Label = get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/ConnectionsRow/ConnectionsValue") as Label
@@ -45,12 +45,12 @@ const STATUS_LABEL_WIDTH := 96.0
 @onready var _status_center: Control = get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter") as Control
 @onready var _overview_buttons_center: Control = get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/OverviewButtonsCenter") as Control
 @onready var _status_grid: VBoxContainer = get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid") as VBoxContainer
-@onready var _status_rows: Array[HBoxContainer] = [
-	get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/ServerStateRow") as HBoxContainer,
-	get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/EndpointRow") as HBoxContainer,
-	get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/ConnectionsRow") as HBoxContainer,
-	get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/RequestsRow") as HBoxContainer,
-	get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/LastRequestRow") as HBoxContainer,
+@onready var _status_rows: Array[BoxContainer] = [
+	get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/ServerStateRow") as BoxContainer,
+	get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/EndpointRow") as BoxContainer,
+	get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/ConnectionsRow") as BoxContainer,
+	get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/RequestsRow") as BoxContainer,
+	get_node_or_null("Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/LastRequestRow") as BoxContainer,
 ]
 
 var _current_scale := -1.0
@@ -71,6 +71,7 @@ func _ready() -> void:
 	_full_reload_button.pressed.connect(_on_full_reload_button_pressed)
 	_self_diag_copy_button.pressed.connect(_on_self_diag_copy_pressed)
 	_self_diag_clear_button.pressed.connect(_on_self_diag_clear_pressed)
+	_content.move_child(_status_card, 0)
 	_apply_fill_width_flags()
 	_queue_pending_model_apply()
 
@@ -235,7 +236,7 @@ func _apply_editor_scale(scale: float) -> void:
 
 	_apply_visual_style(scale)
 
-	var self_diag_header = get_node_or_null("Scroll/Margin/Content/DiagnosticsCard/DiagnosticsCardMargin/DiagnosticsCardBody/SelfDiagnosticsHeader") as HBoxContainer
+	var self_diag_header = get_node_or_null("Scroll/Margin/Content/DiagnosticsCard/DiagnosticsCardMargin/DiagnosticsCardBody/SelfDiagnosticsHeader") as BoxContainer
 	if _status_grid != null:
 		_status_grid.add_theme_constant_override("separation", int(round(8 * scale)))
 	for status_row in _status_rows:
@@ -298,6 +299,7 @@ func _apply_responsive_layout() -> void:
 	for status_row in _status_rows:
 		if status_row != null:
 			status_row.add_theme_constant_override("separation", int(round(grid_h_spacing)))
+			status_row.vertical = ultra_narrow_layout
 
 	if _status_center != null:
 		_status_center.custom_minimum_size.x = 0.0
@@ -305,13 +307,16 @@ func _apply_responsive_layout() -> void:
 		_overview_buttons_center.custom_minimum_size.x = 0.0
 	if _overview_buttons != null:
 		_overview_buttons.custom_minimum_size.x = 0.0
+		_overview_buttons.vertical = ultra_narrow_layout
 	if _status_grid != null:
 		_status_grid.custom_minimum_size.x = 0.0
 
+	var diagnostics_header := _self_diag_title.get_parent() as BoxContainer
+	diagnostics_header.vertical = ultra_narrow_layout
 	var status_titles = [_server_state_title, _endpoint_title, _connections_title, _requests_title, _last_request_title]
 	for title_label in status_titles:
 		title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		title_label.custom_minimum_size.x = label_width
+		title_label.custom_minimum_size.x = 0.0 if ultra_narrow_layout else label_width
 
 	for value_label in [_state_value, _endpoint_value, _connections_value, _requests_value, _last_request_value]:
 		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -324,7 +329,7 @@ func _apply_responsive_layout() -> void:
 		button.custom_minimum_size.y = 0.0
 	for button in [_self_diag_copy_button, _self_diag_clear_button]:
 		button.custom_minimum_size.y = 0.0
-		button.custom_minimum_size.x = 72.0 * scale
+		button.custom_minimum_size.x = 0.0 if ultra_narrow_layout else 72.0 * scale
 
 
 func _apply_visual_style(scale: float) -> void:

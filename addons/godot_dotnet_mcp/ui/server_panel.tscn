@@ -46,7 +46,7 @@ theme_override_constants/margin_bottom = 10
 unique_name_in_owner = true
 theme_override_constants/separation = 8
 
-[node name="SelfDiagnosticsHeader" type="HBoxContainer" parent="Scroll/Margin/Content/DiagnosticsCard/DiagnosticsCardMargin/DiagnosticsCardBody"]
+[node name="SelfDiagnosticsHeader" type="BoxContainer" parent="Scroll/Margin/Content/DiagnosticsCard/DiagnosticsCardMargin/DiagnosticsCardBody"]
 unique_name_in_owner = true
 theme_override_constants/separation = 8
 
@@ -103,7 +103,7 @@ size_flags_horizontal = 3
 unique_name_in_owner = true
 theme_override_constants/separation = 8
 
-[node name="ServerStateRow" type="HBoxContainer" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid"]
+[node name="ServerStateRow" type="BoxContainer" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid"]
 size_flags_horizontal = 3
 theme_override_constants/separation = 12
 
@@ -113,7 +113,7 @@ unique_name_in_owner = true
 [node name="ServerStateValue" type="Label" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/ServerStateRow"]
 unique_name_in_owner = true
 
-[node name="EndpointRow" type="HBoxContainer" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid"]
+[node name="EndpointRow" type="BoxContainer" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid"]
 size_flags_horizontal = 3
 theme_override_constants/separation = 12
 
@@ -123,7 +123,7 @@ unique_name_in_owner = true
 [node name="EndpointValue" type="Label" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/EndpointRow"]
 unique_name_in_owner = true
 
-[node name="ConnectionsRow" type="HBoxContainer" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid"]
+[node name="ConnectionsRow" type="BoxContainer" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid"]
 size_flags_horizontal = 3
 theme_override_constants/separation = 12
 
@@ -133,7 +133,7 @@ unique_name_in_owner = true
 [node name="ConnectionsValue" type="Label" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/ConnectionsRow"]
 unique_name_in_owner = true
 
-[node name="RequestsRow" type="HBoxContainer" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid"]
+[node name="RequestsRow" type="BoxContainer" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid"]
 size_flags_horizontal = 3
 theme_override_constants/separation = 12
 
@@ -143,7 +143,7 @@ unique_name_in_owner = true
 [node name="RequestsValue" type="Label" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid/RequestsRow"]
 unique_name_in_owner = true
 
-[node name="LastRequestRow" type="HBoxContainer" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid"]
+[node name="LastRequestRow" type="BoxContainer" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/StatusCenter/StatusGrid"]
 size_flags_horizontal = 3
 theme_override_constants/separation = 12
 
@@ -157,7 +157,7 @@ autowrap_mode = 3
 [node name="OverviewButtonsCenter" type="MarginContainer" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody"]
 size_flags_horizontal = 3
 
-[node name="OverviewButtons" type="HBoxContainer" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/OverviewButtonsCenter"]
+[node name="OverviewButtons" type="BoxContainer" parent="Scroll/Margin/Content/StatusCard/StatusCardMargin/StatusCardBody/OverviewButtonsCenter"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
 theme_override_constants/separation = 8

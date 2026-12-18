@@ -157,6 +157,21 @@ func run_case(tree: SceneTree) -> Dictionary:
 		return _failure("Resource rows should expose Copy ID through the Tree context menu.")
 	if recorder.copied_text != "godot-dotnet-mcp://guides/index" or recorder.copied_source != "Guide Index":
 		return _failure("Context-menu Copy ID should emit the selected resource URI and display title.")
+	var context_key := InputEventKey.new()
+	context_key.keycode = KEY_F10
+	context_key.shift_pressed = true
+	context_key.pressed = true
+	resources_tab.call("_on_tree_gui_input", context_key)
+	var context := resources_tab.get("_context_menu") as PopupMenu
+	if not context.visible:
+		return _failure("Shift+F10 must open the selected resource context menu.")
+	context.hide()
+	var preview_key := InputEventKey.new()
+	preview_key.keycode = KEY_ENTER
+	preview_key.pressed = true
+	resources_tab.call("_on_tree_gui_input", preview_key)
+	if recorder.preview_id != "godot-dotnet-mcp://guides/index":
+		return _failure("Enter must preview the selected resource.")
 	if not _invoke_context_action(resources_tab, "resource", "godot-dotnet-mcp://guides/index", CTX_PREVIEW):
 		return _failure("Resource rows should expose Preview through the Tree context menu.")
 	if recorder.preview_kind != "resource" or recorder.preview_id != "godot-dotnet-mcp://guides/index":

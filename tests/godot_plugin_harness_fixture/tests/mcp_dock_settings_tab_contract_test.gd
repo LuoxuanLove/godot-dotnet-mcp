@@ -160,6 +160,24 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var server_tab := tab_container.get_tab_control(0)
 	if server_tab == null or server_tab.find_child("SettingsCard", true, false) != null:
 		return _failure("Home tab should not keep persistent SettingsCard controls.")
+	_instance.size = Vector2(280, 700)
+	_instance.call("_apply_tab_titles", {"localization": FakeLocalization.new()})
+	_instance.call("_update_navigation_layout")
+	var selector := _instance.get_node("PageSelector") as OptionButton
+	if not selector.visible or tab_container.tabs_visible or selector.item_count != 6:
+		return _failure("A narrow Dock must expose all six pages through its native selector.")
+	_instance.size = Vector2(1200, 700)
+	_instance.call("_update_navigation_layout")
+	if selector.visible or not tab_container.tabs_visible:
+		return _failure("Wide Docks must restore the ordinary native tab bar.")
+	_instance.size = Vector2(280, 700)
+	_instance.call("_update_navigation_layout")
+	selector.item_selected.emit(2)
+	if tab_container.current_tab != 2:
+		return _failure("The compact page selector must activate the selected tab.")
+	tab_container.current_tab = 0
+	if selector.selected != 0:
+		return _failure("Tab changes must update the compact page selector.")
 	if tab_container.get_tab_control(1).has_method("apply_model") or tab_container.get_tab_control(5).has_method("apply_model"):
 		return _failure("MCP Dock should lazy-load heavy non-Home tabs instead of instantiating them during startup.")
 	tab_container.current_tab = 2
@@ -329,6 +347,25 @@ func run_case(tree: SceneTree) -> Dictionary:
 	apply_button.emit_signal("pressed")
 	if recorder.update_source != "custom_branch" or recorder.update_custom_branch != "feature/dock" or recorder.update_interaction_refresh_count != 0 or recorder.update_check_count != 1 or recorder.update_apply_count != 1 or recorder.update_switch_kind.is_empty() or recorder.update_switch_ref.is_empty():
 		return _failure("Settings tab Check should route through MCP Dock only when the explicit button is pressed, while Switch routes from table rows.")
+
+	for scale in [1.0, 1.5, 2.0]:
+		for width in [280.0, 360.0, 560.0]:
+			var home_model: Dictionary = _instance.get("_last_model").duplicate()
+			home_model.current_tab = 0
+			home_model.editor_scale = scale
+			_instance.apply_model(home_model)
+			_instance.size = Vector2(width * scale, 900 * scale)
+			await tree.process_frame
+			await tree.process_frame
+			server_tab.call("_apply_responsive_layout")
+			var status_row := server_tab.find_child("ServerStateRow", true, false) as BoxContainer
+			var actions := server_tab.find_child("OverviewButtons", true, false) as BoxContainer
+			var diagnostics := server_tab.find_child("SelfDiagnosticsHeader", true, false) as BoxContainer
+			var narrow: bool = server_tab.get("_content").size.x < 360 * scale
+			if status_row.vertical != narrow or actions.vertical != narrow or diagnostics.vertical != narrow:
+				return _failure("Home forms and actions must share the ultra-narrow breakpoint at every editor scale.")
+			if narrow and (server_tab.find_child("ServerStateTitle", true, false) as Label).custom_minimum_size.x != 0:
+				return _failure("Stacked Home values must not reserve a horizontal label column.")
 
 	return {"name": "mcp_dock_settings_tab_contracts", "success": true, "error": ""}
 

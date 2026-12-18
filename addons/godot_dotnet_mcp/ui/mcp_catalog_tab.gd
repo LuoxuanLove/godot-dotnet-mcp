@@ -338,6 +338,18 @@ func _apply_selection_from_item(item: TreeItem) -> void:
 func _on_tree_gui_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var key_event := event as InputEventKey
+		if key_event.pressed and not key_event.echo:
+			var item := _catalog_tree.get_selected()
+			if item != null and (key_event.keycode == KEY_MENU or (key_event.keycode == KEY_F10 and key_event.shift_pressed)):
+				var rect := _catalog_tree.get_item_area_rect(item)
+				_show_tree_context_menu(item, _get_tree_context_menu_screen_position(rect.get_center()))
+				get_viewport().set_input_as_handled()
+				return
+			if item != null and key_event.keycode == KEY_ENTER and _is_entry_item(item):
+				_apply_selection_from_item(item)
+				_emit_preview_for_selection()
+				get_viewport().set_input_as_handled()
+				return
 		if key_event.pressed and not key_event.echo and key_event.keycode == KEY_SPACE:
 			var selected := _catalog_tree.get_selected()
 			if selected != null and selected.get_child_count() > 0:

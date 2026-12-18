@@ -196,6 +196,27 @@ func run_case(tree: SceneTree) -> Dictionary:
 	agent_model["toolGroups"] = agent_presentation.get("toolGroups", [])
 	_instance.apply_model(agent_model)
 	await tree.process_frame
+	for scale in [1.0, 1.5, 2.0]:
+		var scaled := agent_model.duplicate(true)
+		scaled.editor_scale = scale
+		_instance.apply_model(scaled)
+		var margin := _instance.get_node("HeaderCard/HeaderMargin") as MarginContainer
+		var search := _instance.find_child("ToolSearchEdit", true, false) as LineEdit
+		if margin.get_theme_constant("margin_left") != int(round(14 * scale)):
+			return _failure("Tools header padding must follow editor scale.")
+		if search.get_theme_stylebox("normal").content_margin_left != 10 * scale:
+			return _failure("Tools input padding must follow editor scale.")
+	_instance.apply_model(agent_model)
+	var changed_theme := Theme.new()
+	changed_theme.set_color("font_color", "Label", Color(0.2, 0.4, 0.7))
+	_instance.theme = changed_theme
+	await tree.process_frame
+	await tree.process_frame
+	if (_instance.find_child("ToolCountLabel", true, false) as Label).get_theme_color("font_color") != Color(0.2, 0.4, 0.7):
+		return _failure("Tools style overrides must refresh after a same-scale theme change.")
+	_instance.theme = null
+	await tree.process_frame
+	await tree.process_frame
 
 	var tool_count_label = _instance.get_node("HeaderCard/HeaderMargin/HeaderContent/ToolCountLabel") as Label
 	if tool_count_label == null or tool_count_label.text != "Enabled 26/26":

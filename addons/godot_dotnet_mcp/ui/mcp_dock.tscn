@@ -23,6 +23,7 @@ theme_override_constants/separation = 8
 alignment = 1
 
 [node name="StatusIndicator" type="ColorRect" parent="Header/HeaderMargin/HeaderContent"]
+size_flags_vertical = 4
 unique_name_in_owner = true
 custom_minimum_size = Vector2(10, 10)
 
@@ -34,6 +35,12 @@ vertical_alignment = 1
 [node name="StatusLabel" type="Label" parent="Header/HeaderMargin/HeaderContent"]
 unique_name_in_owner = true
 vertical_alignment = 1
+
+[node name="PageSelector" type="OptionButton" parent="."]
+unique_name_in_owner = true
+visible = false
+size_flags_horizontal = 3
+fit_to_longest_item = false
 
 [node name="TabContainer" type="TabContainer" parent="."]
 unique_name_in_owner = true
