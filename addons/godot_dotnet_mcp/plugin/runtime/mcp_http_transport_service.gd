@@ -1,6 +1,8 @@
 @tool
 extends RefCounted
 
+const WriteBuffer = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_write_buffer.gd")
+
 var _connection_state = null
 var _request_decoder = null
 var _log_callback := Callable()
@@ -99,6 +101,12 @@ func _process_client(client: StreamPeerTCP) -> bool:
 	var status = client.get_status()
 
 	if status == StreamPeerTCP.STATUS_CONNECTED:
+		if WriteBuffer.pending(client):
+			if not WriteBuffer.flush(client):
+				_log("Closing client after a stalled or failed HTTP write", "warning")
+				client.disconnect_from_host()
+				return true
+			return client.get_status() != StreamPeerTCP.STATUS_CONNECTED
 		if _connection_state.is_processing(client):
 			return false
 		if _connection_state.has_method("is_sse_streaming") and bool(_connection_state.is_sse_streaming(client)):
@@ -241,7 +249,7 @@ func _process_http_request_async(client: StreamPeerTCP) -> void:
 				_disconnect_mcp_sse_session(client, terminate_mcp_session_id)
 				if _connection_state == null or not _connection_state.has_client(client):
 					return
-			if stream_mode == "sse":
+			if stream_mode == "sse" or WriteBuffer.pending(client):
 				_connection_state.clear_processing(client)
 				return
 		_connection_state.clear_processing(client)
@@ -271,7 +279,7 @@ func _handle_framing_error(client: StreamPeerTCP, decoded_request: Dictionary) -
 			},
 			"id": null
 		}, false)
-	client.disconnect_from_host()
+	WriteBuffer.close_after_write(client)
 
 
 func _open_sse_stream(client: StreamPeerTCP, response: Dictionary) -> bool:
@@ -296,7 +304,7 @@ func _process_sse_streaming_client(client: StreamPeerTCP) -> bool:
 		_log_sse_inbound_bytes(byte_count)
 	if _drain_sse_events(client):
 		return true
-	if not _write_sse_heartbeat.is_valid():
+	if WriteBuffer.pending(client) or not _write_sse_heartbeat.is_valid():
 		return false
 	var last_heartbeat := 0
 	if _connection_state != null and _connection_state.has_method("get_sse_last_heartbeat_at_unix"):

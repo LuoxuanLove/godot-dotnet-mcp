@@ -1,6 +1,8 @@
 extends RefCounted
 
 const HttpTransportServiceScript = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_transport_service.gd")
+const ResponseService = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_response_service.gd")
+const WriteBuffer = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_write_buffer.gd")
 const HttpTransportContextScript = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_transport_context.gd")
 const HttpConnectionStateScript = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_connection_state.gd")
 const HttpRequestDecoderScript = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_request_decoder.gd")
@@ -219,6 +221,9 @@ func run_case(tree: SceneTree) -> Dictionary:
 	if not bool(complete_oversized_length_check.get("success", false)):
 		return complete_oversized_length_check
 
+	var writes := await _run_partial_response_contract(tree)
+	if not writes.success:
+		return writes
 	var max_length_check: Dictionary = await _run_max_content_length_contract(tree)
 	if not bool(max_length_check.get("success", false)):
 		return max_length_check
@@ -985,6 +990,65 @@ func _run_pending_buffer_copy_boundary_contract() -> Dictionary:
 		return _failure("HTTP connection state should append pending bytes without corrupting existing content.")
 	connection_state.clear_pending_data(client)
 	return {"success": true, "error": ""}
+
+
+func _run_partial_response_contract(tree: SceneTree) -> Dictionary:
+	var server := TCPServer.new()
+	var port := _pick_free_port(26740)
+	if port <= 0 or server.listen(port, "127.0.0.1") != OK:
+		return _failure("Could not start the HTTP partial write fixture.")
+	var state = HttpConnectionStateScript.new()
+	var transport = HttpTransportServiceScript.new()
+	var responses = ResponseService.new()
+	var context = HttpTransportContextScript.new()
+	var payload := "音乐".repeat(60000)
+	var paths: Array[String] = []
+	context.route_request_async = func(_method, path, _body, _headers):
+		paths.append(path)
+		return {"_raw_body": payload if path == "/large" else "done"}
+	context.write_http_response = Callable(responses, "send_http_response")
+	var decoder = HttpRequestDecoderScript.new()
+	transport.configure(state, decoder, context)
+	var reader := StreamPeerTCP.new()
+	reader.connect_to_host("127.0.0.1", port)
+	for _i in range(40):
+		reader.poll()
+		transport.process_frame(server, true, 0.016)
+		if state.get_connection_count() == 1:
+			break
+		await tree.process_frame
+	if state.get_connection_count() != 1:
+		return _failure("Could not connect the partial write reader.")
+	var peer: StreamPeerTCP = state.get_clients_snapshot()[0]
+	state.set_pending_data(peer, "GET /large HTTP/1.1\r\n\r\nGET /next HTTP/1.1\r\n\r\n")
+	transport.process_frame(server, true, 0.016)
+	if not WriteBuffer.pending(peer) or paths != ["/large"]:
+		return _failure("A large response must yield before routing the next request.")
+	var received := PackedByteArray()
+	for _i in range(120):
+		await tree.process_frame
+		transport.configure(state, decoder, context)
+		transport.process_frame(server, true, 0.016)
+		reader.poll()
+		var available := reader.get_available_bytes()
+		if available > 0:
+			received.append_array(reader.get_data(available)[1])
+		if received.size() > 4 and received.slice(received.size() - 4).get_string_from_ascii() == "done":
+			break
+	var text := received.get_string_from_utf8()
+	if paths != ["/large", "/next"] or not text.contains("\r\n\r\n" + payload + "HTTP/1.1 ") or not text.ends_with("\r\n\r\ndone"):
+		return _failure("Sliced UTF-8 responses must preserve every byte and pipeline order.")
+	if not responses.send_sse_events(peer, payload) or not WriteBuffer.pending(peer):
+		return _failure("Large SSE batches must also yield.")
+	var pending: Dictionary = peer.get_meta(WriteBuffer.PENDING)
+	pending.last_progress = Time.get_ticks_msec() - WriteBuffer.STALL_TIMEOUT_MS
+	transport.process_frame(server, true, 0.016)
+	if state.has_client(peer) or WriteBuffer.pending(peer):
+		return _failure("An expired write must release its buffer and disconnect the stalled peer.")
+	reader.disconnect_from_host()
+	server.stop()
+	transport.dispose()
+	return {"success": true}
 
 
 func _run_max_content_length_contract(tree: SceneTree) -> Dictionary:
