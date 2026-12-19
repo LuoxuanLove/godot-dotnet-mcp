@@ -28,6 +28,14 @@ class FakeBridge extends RefCounted:
 	func get_tool_loader():
 		return _tool_loader
 
+	var builds := 0
+
+	func call_atomic_async(tool_name: String, args: Dictionary = {}) -> Dictionary:
+		if tool_name == "debug_dotnet" and args.get("action") == "build":
+			builds += 1
+			return success({"error_count": 2, "diagnostics_available": true, "errors": []})
+		return call_atomic(tool_name, args)
+
 	func call_atomic(tool_name: String, args: Dictionary = {}) -> Dictionary:
 		match tool_name:
 			"editor_status":
@@ -83,6 +91,8 @@ class FakeBridge extends RefCounted:
 					_:
 						return error("Unsupported debug_runtime_bridge action")
 			"debug_dotnet":
+				if str(args.get("action", "")) != "get_last_result":
+					return error("State and lifecycle probes must not trigger a synchronous dotnet build.")
 				return success({"error_count": 1, "errors": [{"severity": "error", "message": "CS1001", "source_file": "Player.cs", "source_line": 3}]})
 			"debug_performance":
 				return success({"value": 60})
@@ -518,6 +528,10 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	if not bool(project_state.get("success", false)):
 		return _failure("project_state did not succeed through the split system project executor.")
 	var project_state_data = project_state.get("data", {})
+	var runtime_projection: Dictionary = executor.execute("project_state", {"sections": ["runtime"]})
+	var runtime_only: Dictionary = runtime_projection.data.sections.runtime
+	if not runtime_only.compile_diagnostics_available or runtime_only.compile_diagnostics_source != "last_explicit_build":
+		return _failure("Runtime-only snapshots must carry compile diagnostic availability and provenance.")
 	if not (project_state_data is Dictionary):
 		return _failure("project_state did not return a dictionary payload.")
 	if int((project_state_data as Dictionary).get("compile_error_count", 0)) != 1:
@@ -819,6 +833,51 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("project_lifecycle(action=start) no_focus rejection should report can_run_without_focus=false.")
 
 	var marker_success_executor = SystemProjectExecutorScript.new()
+	var short_run = SystemProjectExecutorScript.new()
+	var short_bridge := FakeBridge.new(FakeToolLoader.new())
+	short_run.bridge = short_bridge
+	short_run.configure_runtime({})
+	var finish_short_run := func():
+		short_bridge.runtime_events.append({"event_id": 1, "kind": "runtime_log", "payload": {"message": "READY ON EXIT"}})
+		short_run.record_marker_run_end(1)
+		short_bridge.runtime_events.append({"event_id": 2, "kind": "runtime_log", "payload": {"message": "LATER FAILURE"}})
+	finish_short_run.call_deferred()
+	var short_result: Dictionary = await short_run.execute_async("project_lifecycle", {
+		"action": "start", "success_markers": ["READY ON EXIT"], "failure_markers": ["LATER FAILURE"],
+		"timeout_ms": 500, "poll_interval_ms": 15
+	})
+	if not short_result.success or short_bridge.scene_run_actions != ["play_main"]:
+		return _failure("A naturally ended scene must retain its last marker without stopping a replacement.")
+	short_run.call_deferred("record_marker_run_end", 2)
+	var unmatched: Dictionary = await short_run.execute_async("project_lifecycle", {
+		"action": "start", "success_markers": ["UNSEEN"], "timeout_ms": 500, "poll_interval_ms": 15
+	})
+	if unmatched.success or unmatched.data.error_code != "run_log_marker_timeout" or unmatched.data.validation.status != "timeout":
+		return _failure("Natural exit without a match must preserve the structured timeout result.")
+	if not unmatched.data.stop_result.data.already_stopped or short_bridge.scene_run_actions != ["play_main", "play_main"]:
+		return _failure("An unmatched, finished scene must report its exit without issuing another stop.")
+	var timed_owner = SystemProjectExecutorScript.new()
+	var timed_bridge := FakeBridge.new(FakeToolLoader.new())
+	timed_owner.bridge = timed_bridge
+	timed_owner.configure_runtime({})
+	timed_owner.execute("project_lifecycle", {"action": "start", "timeout_ms": 20})
+	timed_owner.cancel_owned_marker_run()
+	if timed_bridge.scene_run_actions != ["play_main", "stop"]:
+		return _failure("Timeout-only auto-stop must settle during teardown.")
+	await _tree.create_timer(0.04).timeout
+	if timed_bridge.scene_run_actions.size() != 2:
+		return _failure("An old auto-stop timer must not stop a later run.")
+	var owned = SystemProjectExecutorScript.new()
+	var owned_bridge := FakeBridge.new(FakeToolLoader.new())
+	owned.bridge = owned_bridge
+	owned.configure_runtime({})
+	owned.call_deferred("cancel_owned_marker_run")
+	var cancelled: Dictionary = await owned.execute_async("project_lifecycle", {
+		"action": "start", "auto_stop": true, "success_markers": ["not yet ready"],
+		"timeout_ms": 80, "poll_interval_ms": 10
+	})
+	if cancelled.success or cancelled.get("error") != tr("Project lifecycle session closed.") or owned_bridge.scene_run_actions != ["play_main", "stop"]:
+		return _failure("Disposing an owned marker run must stop it exactly once before bridge shutdown.")
 	var marker_success_bridge = FakeBridge.new(FakeToolLoader.new())
 	marker_success_bridge.runtime_events_after_start = [{"event_id": 1, "kind": "runtime_log", "payload": {"message": "BOOT READY", "level": "info"}}]
 	marker_success_executor.bridge = marker_success_bridge
@@ -1069,6 +1128,14 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	if not ((failing_run_data as Dictionary).get("runtime_control_status", {}) is Dictionary):
 		return _failure("project_lifecycle(action=start) failure should include runtime_control_status.")
 
+	if bridge.builds != 0:
+		return _failure("Passive state calls must not start .NET builds.")
+	var refreshed: Dictionary = await executor.execute_async("runtime_diagnose", {"include_compile_errors": true})
+	if bridge.builds != 1 or refreshed.data.compile_error_count != 2 or not refreshed.data.compile_diagnostics_available:
+		return _failure("Explicit asynchronous diagnosis must collect fresh build errors.")
+	var skipped: Dictionary = await executor.execute_async("runtime_diagnose", {"include_compile_errors": false})
+	if bridge.builds != 1 or skipped.data.compile_diagnostics_available:
+		return _failure("Diagnostics with compilation disabled must not launch a build.")
 	var runtime_diagnose: Dictionary = executor.execute("runtime_diagnose", {
 		"include_compile_errors": true,
 		"include_performance": true

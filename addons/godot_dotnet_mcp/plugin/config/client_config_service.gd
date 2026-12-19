@@ -3,10 +3,16 @@ extends RefCounted
 class_name ClientConfigService
 
 const ConfigPathsScript = preload("res://addons/godot_dotnet_mcp/plugin/config/config_paths.gd")
+const AsyncProcessRunner = preload("res://addons/godot_dotnet_mcp/plugin/runtime/async_process_runner.gd")
 const MCP_SERVER_KEY := "godot-mcp"
-const CLI_COMMAND_OUTPUT_DIR := "user://godot_dotnet_mcp/client_cli"
 const CLI_COMMAND_TIMEOUT_MSEC := 30000
 const CLI_COMMAND_OUTPUT_LIMIT_BYTES := 64 * 1024
+
+var _process_runner := AsyncProcessRunner.new()
+
+
+func dispose() -> void:
+	_process_runner.cancel_all()
 
 
 func get_claude_config_path() -> String:
@@ -493,31 +499,8 @@ func remove_config_entry(
 	}
 
 
-func execute_cli_command(executable_path: String, arguments: PackedStringArray) -> Dictionary:
-	var command = executable_path.strip_edges()
-	if command.is_empty():
-		return {
-			"success": false,
-			"exit_code": -1,
-			"output": [],
-			"message": "CLI executable path is empty."
-		}
-
-	var invocation = _build_cli_invocation(command, arguments)
-	var output: Array = []
-	var exit_code = OS.execute(
-		str(invocation.get("command", "")),
-		invocation.get("arguments", PackedStringArray()),
-		output,
-		true,
-		false
-	)
-	return {
-		"success": exit_code == 0,
-		"exit_code": exit_code,
-		"output": output,
-		"message": "\n".join(output)
-	}
+func execute_cli_command(_executable_path: String, _arguments: PackedStringArray) -> Dictionary:
+	return {"success": false, "exit_code": -1, "output": [], "message": tr("CLI commands require execute_cli_command_async.")}
 
 
 func execute_cli_command_async(executable_path: String, arguments: PackedStringArray) -> Dictionary:
@@ -531,12 +514,17 @@ func execute_cli_command_async(executable_path: String, arguments: PackedStringA
 		}
 
 	var invocation = _build_cli_invocation(command, arguments)
-	if OS.get_name() == "Windows":
-		return await _execute_windows_cli_command_async(invocation)
-	return await _execute_process_cli_command_async(invocation)
+	if invocation.is_empty():
+		return {"success": false, "exit_code": -1, "output": [], "message": tr("Unsupported batch command argument.")}
+	var result: Dictionary = await _process_runner.run_async(str(invocation.get("command", "")), invocation.get("arguments", PackedStringArray()), CLI_COMMAND_TIMEOUT_MSEC)
+	return _cli_process_result(result)
 
 
-func launch_desktop_client(executable_path: String, arguments: PackedStringArray, working_directory: String) -> Dictionary:
+func launch_desktop_client(_executable_path: String, _arguments: PackedStringArray, _working_directory: String) -> Dictionary:
+	return {"success": false, "error": "async_required", "message": tr("Desktop launch requires launch_desktop_client_async.")}
+
+
+func launch_desktop_client_async(executable_path: String, arguments: PackedStringArray, working_directory: String) -> Dictionary:
 	if executable_path.strip_edges().is_empty():
 		return {
 			"success": false,
@@ -573,7 +561,7 @@ func launch_desktop_client(executable_path: String, arguments: PackedStringArray
 			", ".join(arg_literals)
 		]
 	var script := "$ErrorActionPreference = 'Stop'; try { $process = %s; if ($null -eq $process) { throw 'Start-Process did not return a process.' }; Start-Sleep -Milliseconds 800; if ($process.HasExited) { throw ('Client process exited immediately with code ' + $process.ExitCode) }; exit 0 } catch { Write-Error $_; exit 1 }" % start_process_command
-	return _launch_powershell_background(script)
+	return await _launch_powershell_background_async(script)
 
 
 func launch_cli_client_in_terminal(executable_path: String, arguments: PackedStringArray, working_directory: String) -> Dictionary:
@@ -606,10 +594,23 @@ func launch_cli_client_in_terminal(executable_path: String, arguments: PackedStr
 	return _launch_powershell_terminal(script)
 
 
+func _safe_cmd_tokens(executable_path: String, arguments: PackedStringArray) -> bool:
+	var tokens := PackedStringArray([executable_path])
+	tokens.append_array(arguments)
+	for token in tokens:
+		for special in ["\r", "\n", "\"", "%", "!", "^", "&", "|", "<", ">"]:
+			if token.contains(special):
+				return false
+	return true
+
+
 func _build_cli_invocation(executable_path: String, arguments: PackedStringArray) -> Dictionary:
 	var lower_path = executable_path.to_lower()
 	if lower_path.ends_with(".cmd") or lower_path.ends_with(".bat"):
-		var wrapped_args := PackedStringArray(["/c", executable_path])
+		# Batch shims cross a command interpreter even when the parent uses an argv array.
+		if not _safe_cmd_tokens(executable_path, arguments):
+			return {}
+		var wrapped_args := PackedStringArray(["/d", "/v:off", "/c", executable_path])
 		wrapped_args.append_array(arguments)
 		return {
 			"command": "cmd.exe",
@@ -622,116 +623,22 @@ func _build_cli_invocation(executable_path: String, arguments: PackedStringArray
 	}
 
 
-func _execute_windows_cli_command_async(invocation: Dictionary) -> Dictionary:
-	var dir_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CLI_COMMAND_OUTPUT_DIR))
-	if dir_error != OK:
-		return {
-			"success": false,
-			"exit_code": -1,
-			"output": [],
-			"message": "Failed to create CLI output directory: %s" % dir_error
-		}
-	var output_path := CLI_COMMAND_OUTPUT_DIR.path_join("client-command-%d.log" % Time.get_ticks_usec())
-	var output_absolute_path := ProjectSettings.globalize_path(output_path)
-	var command_line := "& %s" % _to_powershell_literal(str(invocation.get("command", "")))
-	for argument in invocation.get("arguments", PackedStringArray()):
-		command_line += " %s" % _to_powershell_literal(str(argument))
-	var script := "try { %s *>&1 | Out-File -LiteralPath %s -Encoding UTF8; if ($null -eq $LASTEXITCODE) { exit 0 }; exit $LASTEXITCODE } catch { $_ | Out-File -LiteralPath %s -Encoding UTF8; exit 1 }" % [
-		command_line,
-		_to_powershell_literal(output_absolute_path),
-		_to_powershell_literal(output_absolute_path)
-	]
-	var pid := OS.create_process(
-		"powershell.exe",
-		PackedStringArray([
-			"-NoProfile",
-			"-ExecutionPolicy",
-			"Bypass",
-			"-Command",
-			script
-		]),
-		false
-	)
-	if pid <= 0:
-		return {
-			"success": false,
-			"exit_code": -1,
-			"output": [],
-			"message": "Failed to start CLI command process."
-		}
-	var wait_result := await _wait_for_process_exit_async(pid)
-	var exit_code := int(wait_result.get("exit_code", -1))
-	var output_text := ""
-	if FileAccess.file_exists(output_absolute_path):
-		var read_result := _read_text_file(output_absolute_path)
-		if bool(read_result.get("success", false)):
-			output_text = _limit_cli_output(str(read_result.get("text", "")))
-		DirAccess.remove_absolute(output_absolute_path)
-	var output := []
-	if not output_text.is_empty():
-		output.append(output_text.strip_edges())
-	if bool(wait_result.get("timed_out", false)):
-		var timeout_message := "CLI command timed out after %d ms." % CLI_COMMAND_TIMEOUT_MSEC
-		output.append(timeout_message)
-		return {
-			"success": false,
-			"exit_code": exit_code,
-			"timed_out": true,
-			"output": output,
-			"message": "\n".join(output)
-		}
+func _cli_process_result(result: Dictionary) -> Dictionary:
+	var data: Dictionary = result.get("data", {})
+	var output_text := _limit_cli_output(str(data.get("output_text", ""))).strip_edges()
+	var timed_out := bool(data.get("timed_out", false))
+	if timed_out:
+		output_text += "\nCLI command timed out after %d ms." % CLI_COMMAND_TIMEOUT_MSEC
+	if not bool(result.get("success", false)):
+		output_text += "\n" + str(result.get("error", "CLI process failed."))
+	if output_text.is_empty() and int(data.get("exit_code", -1)) != 0:
+		output_text = tr("CLI process exited with code %d.") % int(data.get("exit_code", -1))
 	return {
-		"success": exit_code == 0,
-		"exit_code": exit_code,
-		"output": output,
-		"message": "\n".join(output)
-	}
-
-
-func _execute_process_cli_command_async(invocation: Dictionary) -> Dictionary:
-	var pid := OS.create_process(
-		str(invocation.get("command", "")),
-		invocation.get("arguments", PackedStringArray()),
-		false
-	)
-	if pid <= 0:
-		return {
-			"success": false,
-			"exit_code": -1,
-			"output": [],
-			"message": "Failed to start CLI command process."
-		}
-	var wait_result := await _wait_for_process_exit_async(pid)
-	var exit_code := int(wait_result.get("exit_code", -1))
-	return {
-		"success": exit_code == 0 and not bool(wait_result.get("timed_out", false)),
-		"exit_code": exit_code,
-		"timed_out": bool(wait_result.get("timed_out", false)),
-		"output": [],
-		"message": "CLI command timed out after %d ms." % CLI_COMMAND_TIMEOUT_MSEC if bool(wait_result.get("timed_out", false)) else "CLI command exited with code %d." % exit_code
-	}
-
-
-func _wait_for_process_exit_async(pid: int, timeout_msec: int = CLI_COMMAND_TIMEOUT_MSEC) -> Dictionary:
-	var tree := Engine.get_main_loop() as SceneTree
-	var started_usec := Time.get_ticks_usec()
-	while OS.is_process_running(pid):
-		var elapsed_msec := int((Time.get_ticks_usec() - started_usec) / 1000)
-		if elapsed_msec >= max(timeout_msec, 1):
-			OS.kill(pid)
-			return {
-				"exit_code": -1,
-				"timed_out": true,
-				"elapsed_msec": elapsed_msec
-			}
-		if tree != null:
-			await tree.process_frame
-		else:
-			OS.delay_msec(50)
-	return {
-		"exit_code": OS.get_process_exit_code(pid),
-		"timed_out": false,
-		"elapsed_msec": int((Time.get_ticks_usec() - started_usec) / 1000)
+		"success": bool(result.get("success", false)) and int(data.get("exit_code", -1)) == 0 and not timed_out and not bool(data.get("cancelled", false)),
+		"exit_code": int(data.get("exit_code", -1)),
+		"timed_out": timed_out,
+		"output": [output_text] if not output_text.is_empty() else [],
+		"message": output_text
 	}
 
 
@@ -739,36 +646,19 @@ func _limit_cli_output(output_text: String) -> String:
 	var output_bytes := output_text.to_utf8_buffer()
 	if output_bytes.size() <= CLI_COMMAND_OUTPUT_LIMIT_BYTES:
 		return output_text
-	var limited := output_bytes.slice(0, CLI_COMMAND_OUTPUT_LIMIT_BYTES).get_string_from_utf8()
+	var end := CLI_COMMAND_OUTPUT_LIMIT_BYTES
+	while end > 0 and (output_bytes[end] & 0xc0) == 0x80:
+		end -= 1
+	var limited := output_bytes.slice(0, end).get_string_from_utf8()
 	return "%s\n... output truncated after %d bytes ..." % [limited, CLI_COMMAND_OUTPUT_LIMIT_BYTES]
 
 
-func _launch_powershell_background(script: String) -> Dictionary:
-	var output: Array = []
-	var exit_code = OS.execute(
-		"powershell.exe",
-		PackedStringArray([
-			"-NoProfile",
-			"-ExecutionPolicy",
-			"Bypass",
-			"-Command",
-			script
-		]),
-		output,
-		true,
-		false
-	)
-	var message := "Client process launched."
-	if exit_code != 0:
-		message = "Failed to launch client process."
-		var detail := "\n".join(output).strip_edges()
-		if not detail.is_empty():
-			message += "\n" + detail
-	return {
-		"success": exit_code == 0,
-		"exit_code": exit_code,
-		"message": message
-	}
+func _launch_powershell_background_async(script: String) -> Dictionary:
+	var result: Dictionary = await _process_runner.run_async("powershell.exe", PackedStringArray(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script]), CLI_COMMAND_TIMEOUT_MSEC)
+	var cli_result := _cli_process_result(result)
+	if bool(cli_result.get("success", false)):
+		cli_result["message"] = "Client process launched."
+	return cli_result
 
 
 func _launch_powershell_terminal(script: String) -> Dictionary:
@@ -793,6 +683,8 @@ func _launch_powershell_terminal(script: String) -> Dictionary:
 
 func _launch_windows_cli_terminal(executable_path: String, arguments: PackedStringArray, working_directory: String) -> Dictionary:
 	var command_line = _build_windows_cli_command_line(executable_path, arguments)
+	if not _safe_cmd_tokens(working_directory, PackedStringArray()) or command_line.is_empty():
+		return {"success": false, "message": tr("Unsupported terminal argument.")}
 	var cmd_script = "cd /d %s && %s" % [
 		_to_cmd_literal(working_directory),
 		command_line
@@ -800,7 +692,7 @@ func _launch_windows_cli_terminal(executable_path: String, arguments: PackedStri
 	var pid = OS.create_process(
 		"cmd.exe",
 		PackedStringArray([
-			"/k",
+			"/d", "/v:off", "/k",
 			cmd_script
 		]),
 		true
@@ -813,6 +705,8 @@ func _launch_windows_cli_terminal(executable_path: String, arguments: PackedStri
 
 
 func _build_windows_cli_command_line(executable_path: String, arguments: PackedStringArray) -> String:
+	if not _safe_cmd_tokens(executable_path, arguments):
+		return ""
 	var lower_path = executable_path.to_lower()
 	var command_parts := PackedStringArray()
 	if lower_path.ends_with(".cmd") or lower_path.ends_with(".bat"):

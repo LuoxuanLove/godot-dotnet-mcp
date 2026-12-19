@@ -9,6 +9,15 @@ const MCPRuntimeDebugStore = preload("res://addons/godot_dotnet_mcp/tools/shared
 
 const DOTNET_DEFAULT_TIMEOUT_SEC := 30
 const DOTNET_BRIDGE_CSPROJ_PATH := "res://addons/godot_dotnet_mcp/.dotnet_bridge/DotnetBridge.csproj"
+const AsyncProcessRunner = preload("res://addons/godot_dotnet_mcp/plugin/runtime/async_process_runner.gd")
+
+var _process_runner := AsyncProcessRunner.new()
+var _disposed := false
+var _active_build_requests := 0
+# The public executor and the system atomic bridge use separate instances.
+static var _last_dotnet_result: Dictionary = {}
+static var _build_generation := 0
+static var _published_generation := 0
 
 func get_tools() -> Array[Dictionary]:
 	return [
@@ -134,10 +143,11 @@ EXAMPLES:
 ACTIONS:
 - restore: Execute dotnet restore for a .csproj
 - build: Execute dotnet build and parse warnings/errors
+- get_last_result: Read the most recent explicit build diagnostics without starting a process
 
 NOTES:
 - build uses --no-restore and quiet MSBuild output
-- timeout defaults to 30 seconds
+- build and restore use asynchronous execution with a 30-second default and a 120-second maximum
 
 EXAMPLES:
 - Restore: {"action": "restore", "path": "res://YourGame.csproj"}
@@ -148,7 +158,7 @@ EXAMPLES:
 				"properties": {
 					"action": {
 						"type": "string",
-						"enum": ["restore", "build"],
+						"enum": ["restore", "build", "get_last_result"],
 						"description": "dotnet action"
 					},
 					"path": {
@@ -309,7 +319,15 @@ func execute(tool_name: String, args: Dictionary) -> Dictionary:
 		"runtime_bridge":
 			return _execute_runtime_bridge(args)
 		"dotnet":
-			return _execute_dotnet(args)
+			if str(args.get("action", "")) == "get_last_result":
+				var requested := str(args.get("path", "")).strip_edges()
+				var snapshot := _last_dotnet_result.duplicate(true)
+				if not requested.is_empty() and snapshot.get("project_path", "") != _normalize_res_path(requested):
+					snapshot.clear()
+				snapshot["diagnostics_available"] = bool(snapshot.get("diagnostics_available", false))
+				snapshot["source"] = "last_explicit_build"
+				return _success(snapshot)
+			return _error(tr("dotnet build and restore require asynchronous execution"), {"error_type": "async_required"})
 		"performance":
 			return _execute_performance(args)
 		"profiler":
@@ -320,6 +338,25 @@ func execute(tool_name: String, args: Dictionary) -> Dictionary:
 			return _execute_editor_log(args)
 		_:
 			return _error("Unknown tool: %s" % tool_name)
+
+
+func execute_async(tool_name: String, args: Dictionary) -> Dictionary:
+	if tool_name == "dotnet" and str(args.get("action", "")) != "get_last_result":
+		_active_build_requests += 1
+		var result := await _execute_dotnet_async(args)
+		_active_build_requests -= 1
+		return result
+	return execute(tool_name, args)
+
+
+func has_active_process() -> bool:
+	return _active_build_requests > 0
+
+
+func dispose() -> void:
+	_disposed = true
+	_process_runner.cancel_all()
+	dispose_context()
 
 
 # ==================== LOG ====================
@@ -529,7 +566,7 @@ func _execute_runtime_bridge_scene_snapshot(_args: Dictionary) -> Dictionary:
 	})
 
 
-func _execute_dotnet(args: Dictionary) -> Dictionary:
+func _execute_dotnet_async(args: Dictionary) -> Dictionary:
 	var action = str(args.get("action", "")).strip_edges()
 	if action != "build" and action != "restore":
 		return _error("Unknown action: %s" % action)
@@ -538,16 +575,29 @@ func _execute_dotnet(args: Dictionary) -> Dictionary:
 	if timeout_sec <= 0:
 		timeout_sec = DOTNET_DEFAULT_TIMEOUT_SEC
 
-	var project_path = _resolve_csproj_path(str(args.get("path", "")))
+	var deadline := Time.get_ticks_msec() + clampi(timeout_sec, 1, 120) * 1000
+	var scope: AsyncProcessRunner.Request = args.get("_process_scope")
+	if scope != null and scope.deadline > 0:
+		deadline = mini(deadline, scope.deadline)
+	var project_path := await _resolve_csproj_path(str(args.get("path", "")), deadline, scope)
+	if _disposed or (scope != null and scope.expired()):
+		return _error(tr("Build cancelled during project discovery."))
+	if Time.get_ticks_msec() >= deadline:
+		return _error(tr("Project discovery timed out."))
 	if project_path.is_empty():
 		return _error("No .csproj file found under res://")
 
-	var command_result = _run_dotnet_command(action, project_path, timeout_sec)
+	var admission := {}
+	var command_result = await _run_dotnet_command_async(action, project_path, deadline, scope, admission)
 	if not bool(command_result.get("success", false)):
 		return command_result
 
 	var data = command_result.get("data", {})
 	if action == "build":
+		if int(admission.get("generation", 0)) > _published_generation and not _disposed and (scope == null or not scope.expired()):
+			_published_generation = int(admission.generation)
+			_last_dotnet_result = data.duplicate(true)
+			_last_dotnet_result["recorded_at_unix"] = int(Time.get_unix_time_from_system())
 		if int(data.get("exit_code", 1)) != 0:
 			return _error("dotnet build failed", data)
 		return _success(data, "dotnet build completed")
@@ -557,7 +607,7 @@ func _execute_dotnet(args: Dictionary) -> Dictionary:
 	return _success(data, "dotnet restore completed")
 
 
-func _resolve_csproj_path(requested_path: String) -> String:
+func _resolve_csproj_path(requested_path: String, deadline: int = 0, scope: AsyncProcessRunner.Request = null) -> String:
 	var normalized_path = _normalize_res_path(requested_path)
 	if not normalized_path.is_empty():
 		if not normalized_path.ends_with(".csproj"):
@@ -566,34 +616,44 @@ func _resolve_csproj_path(requested_path: String) -> String:
 			return ""
 		return normalized_path
 
-	var project_paths = _find_csproj_files("res://")
+	var project_paths := await _find_csproj_files("res://", deadline, scope)
 	if project_paths.is_empty():
 		return ""
 	return project_paths[0]
 
 
-func _find_csproj_files(dir_path: String) -> Array[String]:
+func _find_csproj_files(dir_path: String, deadline: int = 0, scope: AsyncProcessRunner.Request = null) -> Array[String]:
 	var results: Array[String] = []
-	var dir = DirAccess.open(dir_path)
-	if dir == null:
-		return results
-
-	dir.list_dir_begin()
-	while true:
-		var entry = dir.get_next()
-		if entry.is_empty():
-			break
-		if entry.begins_with("."):
+	var pending: Array[String] = [dir_path]
+	var tree := Engine.get_main_loop() as SceneTree
+	var slice_start := Time.get_ticks_usec()
+	while not pending.is_empty():
+		var folder := str(pending.pop_back())
+		var dir := DirAccess.open(folder)
+		if dir == null:
 			continue
-		var child_path = "%s%s" % [dir_path, entry] if dir_path == "res://" else "%s/%s" % [dir_path, entry]
-		if dir.current_is_dir():
-			results.append_array(_find_csproj_files(child_path))
-		elif entry.ends_with(".csproj"):
-			var normalized_child_path = _normalize_res_path(child_path)
-			if not _is_plugin_bridge_csproj(normalized_child_path):
-				results.append(normalized_child_path)
-	dir.list_dir_end()
-
+		dir.list_dir_begin()
+		while true:
+			if deadline > 0 and tree != null and Time.get_ticks_usec() - slice_start >= 2000:
+				await tree.process_frame
+				slice_start = Time.get_ticks_usec()
+			if _disposed or (scope != null and scope.expired()) or (deadline > 0 and Time.get_ticks_msec() >= deadline):
+				dir.list_dir_end()
+				return []
+			var entry := dir.get_next()
+			if entry.is_empty():
+				break
+			if entry.begins_with("."):
+				continue
+			var child := folder.path_join(entry)
+			if dir.current_is_dir():
+				if not dir.is_link(entry):
+					pending.append(child)
+			elif entry.ends_with(".csproj") and not dir.is_link(entry):
+				var normalized := _normalize_res_path(child)
+				if normalized.begins_with("res://") and not _is_plugin_bridge_csproj(normalized):
+					results.append(normalized)
+		dir.list_dir_end()
 	results.sort()
 	return results
 
@@ -602,7 +662,7 @@ func _is_plugin_bridge_csproj(path: String) -> bool:
 	return _normalize_res_path(path) == DOTNET_BRIDGE_CSPROJ_PATH
 
 
-func _run_dotnet_command(action: String, project_path: String, timeout_sec: int) -> Dictionary:
+func _run_dotnet_command_async(action: String, project_path: String, deadline: int, scope: AsyncProcessRunner.Request, admission: Dictionary) -> Dictionary:
 	var global_project_path = ProjectSettings.globalize_path(project_path)
 	var args: Array[String] = [action, global_project_path, "--nologo", "-v:q"]
 	if action == "build":
@@ -610,14 +670,20 @@ func _run_dotnet_command(action: String, project_path: String, timeout_sec: int)
 	if action == "build" or action == "restore":
 		args.append("--disable-build-servers")
 
-	var command_result = _execute_process_with_pipe("dotnet", args, timeout_sec)
+	var on_started := func():
+		if action == "build" and not _is_plugin_bridge_csproj(project_path):
+			_build_generation += 1
+			admission.generation = _build_generation
+	var command_result: Dictionary = await _process_runner.run_async("dotnet", PackedStringArray(args), deadline - Time.get_ticks_msec(), scope, on_started)
 	if not bool(command_result.get("success", false)):
 		return command_result
 
 	var data = command_result.get("data", {})
 	var output_text = str(data.get("output_text", ""))
 	if bool(data.get("timed_out", false)):
-		return _error("dotnet %s timed out" % action, _build_dotnet_result_data(action, project_path, args, data, output_text))
+		return _error(tr("dotnet %s timed out") % action, _build_dotnet_result_data(action, project_path, args, data, output_text))
+	if bool(data.get("cancelled", false)):
+		return _error(tr("dotnet %s cancelled") % action, _build_dotnet_result_data(action, project_path, args, data, output_text))
 
 	if _is_dotnet_missing(output_text):
 		return _error("dotnet SDK not available", _build_dotnet_result_data(action, project_path, args, data, output_text))
@@ -630,6 +696,8 @@ func _run_dotnet_command(action: String, project_path: String, timeout_sec: int)
 
 func _build_dotnet_result_data(action: String, project_path: String, args: Array[String], command_data: Dictionary, output_text: String) -> Dictionary:
 	var diagnostics = _parse_msbuild_diagnostics(output_text)
+	var completed := not bool(command_data.get("timed_out", false)) and not bool(command_data.get("cancelled", false))
+	var has_result: bool = int(command_data.get("exit_code", -1)) == 0 or not diagnostics.get("errors", []).is_empty()
 	return {
 		"action": action,
 		"project_path": project_path,
@@ -637,6 +705,9 @@ func _build_dotnet_result_data(action: String, project_path: String, args: Array
 		"command": args.duplicate(),
 		"exit_code": int(command_data.get("exit_code", -1)),
 		"timed_out": bool(command_data.get("timed_out", false)),
+		"cancelled": bool(command_data.get("cancelled", false)),
+		"output_truncated": bool(command_data.get("output_truncated", false)),
+		"diagnostics_available": action == "build" and completed and has_result and not bool(command_data.get("output_truncated", false)),
 		"duration_ms": int(command_data.get("duration_ms", 0)),
 		"warning_count": diagnostics.get("warnings", []).size(),
 		"warnings": diagnostics.get("warnings", []),
@@ -647,76 +718,10 @@ func _build_dotnet_result_data(action: String, project_path: String, args: Array
 	}
 
 
-func _execute_process_with_pipe(executable_name: String, args: Array[String], timeout_sec: int) -> Dictionary:
-	var process = OS.execute_with_pipe(executable_name, PackedStringArray(args), false)
-	if process.is_empty():
-		return _error("Failed to start dotnet process", {
-			"command": args.duplicate()
-		})
-
-	var pid = int(process.get("pid", -1))
-	if pid <= 0:
-		return _error("Failed to start dotnet process", {
-			"command": args.duplicate(),
-			"pid": pid
-		})
-
-	var stdio = process.get("stdio")
-	var stderr = process.get("stderr")
-	var stdout_chunks: Array[String] = []
-	var stderr_chunks: Array[String] = []
-	var started_msec = Time.get_ticks_msec()
-	var timed_out = false
-
-	while OS.is_process_running(pid):
-		_read_pipe_chunks(stdio, stdout_chunks)
-		_read_pipe_chunks(stderr, stderr_chunks)
-		if Time.get_ticks_msec() - started_msec > timeout_sec * 1000:
-			timed_out = true
-			OS.kill(pid)
-			break
-		OS.delay_msec(50)
-
-	_read_pipe_chunks(stdio, stdout_chunks)
-	_read_pipe_chunks(stderr, stderr_chunks)
-	if stdio is FileAccess:
-		(stdio as FileAccess).close()
-	if stderr is FileAccess:
-		(stderr as FileAccess).close()
-
-	var exit_code = -1
-	if not timed_out:
-		exit_code = OS.get_process_exit_code(pid)
-
-	var output_parts = stdout_chunks.duplicate()
-	output_parts.append_array(stderr_chunks)
-	return {
-		"success": true,
-		"data": {
-			"exit_code": exit_code,
-			"timed_out": timed_out,
-			"duration_ms": int(Time.get_ticks_msec() - started_msec),
-			"output_text": "\n".join(output_parts).strip_edges()
-		}
-	}
-
-
-func _read_pipe_chunks(pipe: Variant, chunks: Array[String]) -> void:
-	if not (pipe is FileAccess):
-		return
-
-	while true:
-		var buffer = (pipe as FileAccess).get_buffer(4096)
-		if buffer.is_empty():
-			break
-		chunks.append(buffer.get_string_from_utf8())
-		if buffer.size() < 4096:
-			break
-
-
 func _is_dotnet_missing(output_text: String) -> bool:
 	var lowered = output_text.to_lower()
 	return lowered.contains("is not recognized as an internal or external command") \
+		or lowered.contains("a compatible .net sdk was not found") \
 		or lowered.contains("command not found") \
 		or lowered.contains("could not execute because the specified command or file was not found")
 
@@ -726,7 +731,7 @@ func _parse_msbuild_diagnostics(output_text: String) -> Dictionary:
 	var errors: Array[Dictionary] = []
 	var seen_keys := {}
 	var regex = RegEx.new()
-	regex.compile("^(.*)\\((\\d+)(?:,(\\d+))?\\):\\s+(error|warning)\\s+([A-Za-z]+\\d+):\\s+(.*?)(?:\\s+\\[.*\\])?$")
+	regex.compile("^(.*?)(?:\\((\\d+)(?:,(\\d+))?\\))?\\s*:\\s+(error|warning)\\s+([A-Za-z]+\\d+):\\s+(.*?)(?:\\s+\\[.*\\])?$")
 
 	for raw_line in output_text.split("\n"):
 		var line = raw_line.strip_edges()

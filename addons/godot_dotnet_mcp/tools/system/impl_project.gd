@@ -41,6 +41,11 @@ const _RUN_LOG_MARKER_MAX_LOG_TAIL := 500
 const _RUN_LOG_MARKER_MAX_COUNT := 32
 const _RUN_LOG_MARKER_MAX_LENGTH := 256
 var _project_lifecycle_timeout_token := 0
+var _marker_stop_token := -1
+var _marker_scene := ""
+var _marker_run_ended := false
+var _marker_final_event_id := -1
+const MARKER_OWNER := &"_godot_dotnet_mcp_marker_owner"
 
 const HANDLED_TOOLS := [
 	"project_state", "editor_state", "project_configure",
@@ -265,6 +270,11 @@ func execute(tool_name: String, args: Dictionary) -> Dictionary:
 
 func execute_async(tool_name: String, args: Dictionary) -> Dictionary:
 	MCPDebugBuffer.record("debug", "system", "tool_async: %s" % tool_name)
+	if tool_name == "runtime_diagnose" and bool(args.get("include_compile_errors", true)) and bridge.has_method("call_atomic_async"):
+		var build: Dictionary = await bridge.call_atomic_async("debug_dotnet", {"action": "build", "_process_scope": args.get("_process_scope")})
+		if _is_closed():
+			return {"success": false, "error": tr("Diagnostic session closed.")}
+		return _execute_runtime_diagnose(args, build)
 	if tool_name == "project_lifecycle" and _project_lifecycle_action(args) != "start":
 		return execute(tool_name, args)
 	if tool_name == "project_lifecycle" and _has_lifecycle_log_markers(args):
@@ -273,6 +283,9 @@ func execute_async(tool_name: String, args: Dictionary) -> Dictionary:
 
 
 # --- private helpers ---
+
+func _is_closed() -> bool:
+	return bridge == null or (bridge.has_method("is_closed") and bridge.is_closed())
 
 func _helpers():
 	if bridge_helpers != null:
@@ -1130,6 +1143,8 @@ func _build_runtime_capabilities(project_info: Dictionary, dotnet_build_data: Di
 	var can_start_project := blocking_reasons.is_empty()
 	return {
 		"editor_interface_available": editor_interface_available,
+		"compile_diagnostics_available": bool(dotnet_build_data.get("diagnostics_available", dotnet_build_data.has("error_count"))),
+		"compile_diagnostics_source": str(dotnet_build_data.get("source", "last_explicit_build")),
 		"editor_run_available": editor_interface_available,
 		"can_start_project": can_start_project,
 		"can_enable_runtime_control": bool(runtime_control.get("can_enable_runtime_control", false)),
@@ -1200,7 +1215,7 @@ func _build_project_state_summary(_args: Dictionary = {}) -> Dictionary:
 	var dotnet_result: Dictionary = bridge.call_atomic("project_dotnet", {})
 	var runtime_summary_result: Dictionary = bridge.call_atomic("debug_runtime_bridge", {"action": "get_summary"})
 	var scene_snapshot_result: Dictionary = bridge.call_atomic("debug_runtime_bridge", {"action": "get_scene_snapshot"})
-	var dotnet_build_result: Dictionary = bridge.call_atomic("debug_dotnet", {"action": "build"})
+	var dotnet_build_result: Dictionary = bridge.call_atomic("debug_dotnet", {"action": "get_last_result"})
 	var failed_result := {}
 	for result in [project_info_result, dotnet_result, runtime_summary_result, scene_snapshot_result, dotnet_build_result]:
 		if result is Dictionary and not bool(result.get("success", false)):
@@ -1462,7 +1477,7 @@ func _execute_project_state_full(args: Dictionary, collect_file_paths: bool = tr
 	var compile_error_count := 0
 	var dotnet_errors_data: Dictionary = {}
 	if bool(dotnet_result.get("success", false)):
-		dotnet_errors_data = _helpers().extract_data(bridge.call_atomic("debug_dotnet", {"action": "build"}))
+		dotnet_errors_data = _helpers().extract_data(bridge.call_atomic("debug_dotnet", {"action": "get_last_result"}))
 		compile_error_count = int(dotnet_errors_data.get("error_count", 0))
 
 	var current_scene := ""
@@ -1630,7 +1645,10 @@ func _build_project_state_files_section(full_data: Dictionary) -> Dictionary:
 
 
 func _build_project_state_runtime_section(full_data: Dictionary) -> Dictionary:
+	var capabilities: Dictionary = full_data.get("runtime_capabilities", {})
 	return {
+		"compile_diagnostics_available": bool(capabilities.get("compile_diagnostics_available", false)),
+		"compile_diagnostics_source": str(capabilities.get("compile_diagnostics_source", "last_explicit_build")),
 		"running": bool(full_data.get("running", false)),
 		"runtime_bridge_status": str(full_data.get("runtime_bridge_status", "unknown")),
 		"session_count": int(full_data.get("session_count", 0)),
@@ -1922,10 +1940,19 @@ func _execute_project_lifecycle_with_log_markers(args: Dictionary) -> Dictionary
 			"project_lifecycle failed: %s" % str(run_result.get("error", "unknown")))
 		return bridge.error("Failed to start project: %s" % str(run_result.get("error", "unknown")), _build_project_lifecycle_failure_context(custom_scene, run_result))
 	_project_lifecycle_timeout_token += 1
+	var token := _project_lifecycle_timeout_token
+	_track_lifecycle_run(token, auto_stop)
 	var validation: Dictionary = await _wait_for_runtime_log_marker(success_markers, failure_markers, baseline, timeout_ms, poll_interval_ms, log_tail)
+	if _is_closed() or token != _project_lifecycle_timeout_token or validation.get("status") == "cancelled":
+		return {"success": false, "error": tr("Project lifecycle session closed.")}
 	var stop_result: Dictionary = {}
-	if auto_stop:
+	if _marker_run_ended:
+		stop_result = {"success": true, "data": {"already_stopped": true}}
+	elif auto_stop:
+		_marker_stop_token = -1
 		stop_result = _stop_project_after_marker_validation(custom_scene if not custom_scene.is_empty() else "main", str(validation.get("status", "unknown")))
+	elif Engine.is_editor_hint() and Engine.has_singleton("EditorInterface"):
+		Engine.get_singleton("EditorInterface").remove_meta(MARKER_OWNER)
 	var result_data := {
 		"started": true,
 		"scene": custom_scene if not custom_scene.is_empty() else "main",
@@ -2004,9 +2031,14 @@ func _wait_for_runtime_log_marker(success_markers: Array[String], failure_marker
 	var tree := Engine.get_main_loop() as SceneTree
 	var started_ms := Time.get_ticks_msec()
 	var cursor_event_id := int(baseline.get("max_event_id", -1))
+	var token := _project_lifecycle_timeout_token
 	while Time.get_ticks_msec() - started_ms <= timeout_ms:
+		if _is_closed() or token != _project_lifecycle_timeout_token or (not _marker_run_ended and not _owns_lifecycle_run()):
+			return {"status": "cancelled"}
 		var elapsed_ms := Time.get_ticks_msec() - started_ms
 		var recent_events := _fetch_runtime_log_events_after(cursor_event_id, log_tail)
+		if _marker_run_ended:
+			recent_events = recent_events.filter(func(event): return int(event.get("event_id", -1)) <= _marker_final_event_id)
 		cursor_event_id = _max_runtime_event_id(recent_events, cursor_event_id)
 		var failure_match := _find_marker_match(recent_events, failure_markers, "failure")
 		if not failure_match.is_empty():
@@ -2017,6 +2049,8 @@ func _wait_for_runtime_log_marker(success_markers: Array[String], failure_marker
 			success_match["elapsed_ms"] = elapsed_ms
 			return _build_marker_validation_result("passed", success_match, success_markers, failure_markers)
 		if tree == null:
+			break
+		if _marker_run_ended and (recent_events.size() < log_tail or cursor_event_id >= _marker_final_event_id):
 			break
 		if recent_events.size() >= log_tail:
 			await tree.process_frame
@@ -2131,7 +2165,45 @@ func _append_runtime_log_text(value, parts: Array[String]) -> void:
 		parts.append(str(value))
 
 
+func _track_lifecycle_run(token: int, auto_stop: bool) -> void:
+	_marker_run_ended = false
+	_marker_final_event_id = -1
+	_marker_stop_token = token if auto_stop else -1
+	if Engine.is_editor_hint() and Engine.has_singleton("EditorInterface"):
+		var editor := Engine.get_singleton("EditorInterface")
+		_marker_scene = str(editor.get_playing_scene())
+		editor.set_meta(MARKER_OWNER, get_instance_id())
+
+
+func record_marker_run_end(last_event_id: int) -> void:
+	_marker_run_ended = true
+	_marker_final_event_id = last_event_id
+	_marker_stop_token = -1
+
+
+func _owns_lifecycle_run() -> bool:
+	if not Engine.is_editor_hint() or not Engine.has_singleton("EditorInterface"):
+		return true
+	var editor := Engine.get_singleton("EditorInterface")
+	return editor.has_meta(MARKER_OWNER) and editor.get_meta(MARKER_OWNER) == get_instance_id()
+
+
+func cancel_owned_marker_run() -> void:
+	if _marker_stop_token != _project_lifecycle_timeout_token or _is_closed():
+		return
+	_marker_stop_token = -1
+	_project_lifecycle_timeout_token += 1
+	_stop_project_after_marker_validation("active", "cancelled")
+
+
 func _stop_project_after_marker_validation(scene_label: String, validation_status: String) -> Dictionary:
+	if Engine.is_editor_hint() and Engine.has_singleton("EditorInterface"):
+		var editor := Engine.get_singleton("EditorInterface")
+		if not editor.has_meta(MARKER_OWNER) or editor.get_meta(MARKER_OWNER) != get_instance_id():
+			return {"success": false, "error": tr("The original marker run is no longer active.")}
+		editor.remove_meta(MARKER_OWNER)
+		if not editor.is_playing_scene() or _marker_scene.is_empty() or editor.get_playing_scene() != _marker_scene:
+			return {"success": false, "error": tr("The active scene changed during marker validation.")}
 	MCPDebugBuffer.record("info", "system", "project_lifecycle marker validation auto-stop: scene=%s status=%s" % [scene_label, validation_status])
 	return bridge.call_atomic("scene_run", {"action": "stop"})
 
@@ -2143,7 +2215,7 @@ func _project_lifecycle_foreground_options_requested(args: Dictionary) -> bool:
 func _build_project_lifecycle_foreground_required_context(custom_scene: String, args: Dictionary) -> Dictionary:
 	var project_info_result: Dictionary = bridge.call_atomic("project_info", {"action": "get_info"})
 	var project_info: Dictionary = _helpers().extract_data(project_info_result)
-	var dotnet_build_result: Dictionary = bridge.call_atomic("debug_dotnet", {"action": "build"})
+	var dotnet_build_result: Dictionary = bridge.call_atomic("debug_dotnet", {"action": "get_last_result"})
 	var dotnet_build_data: Dictionary = _helpers().extract_data(dotnet_build_result)
 	var runtime_summary := _get_runtime_summary()
 	var runtime_control_status := _build_runtime_control_state_section()
@@ -2171,7 +2243,7 @@ func _build_project_lifecycle_foreground_required_context(custom_scene: String, 
 func _build_project_lifecycle_failure_context(custom_scene: String, run_result: Dictionary) -> Dictionary:
 	var project_info_result: Dictionary = bridge.call_atomic("project_info", {"action": "get_info"})
 	var project_info: Dictionary = _helpers().extract_data(project_info_result)
-	var dotnet_build_result: Dictionary = bridge.call_atomic("debug_dotnet", {"action": "build"})
+	var dotnet_build_result: Dictionary = bridge.call_atomic("debug_dotnet", {"action": "get_last_result"})
 	var dotnet_build_data: Dictionary = _helpers().extract_data(dotnet_build_result)
 	var runtime_summary := _get_runtime_summary()
 	var runtime_control_status := _build_runtime_control_state_section()
@@ -2256,7 +2328,7 @@ func _build_project_lifecycle_success_capabilities(custom_scene: String) -> Dict
 	var project_info: Dictionary = _helpers().extract_data(bridge.call_atomic("project_info", {"action": "get_info"}))
 	if not custom_scene.is_empty():
 		project_info["main_scene"] = custom_scene
-	var dotnet_build_data: Dictionary = _helpers().extract_data(bridge.call_atomic("debug_dotnet", {"action": "build"}))
+	var dotnet_build_data: Dictionary = _helpers().extract_data(bridge.call_atomic("debug_dotnet", {"action": "get_last_result"}))
 	return _build_runtime_capabilities(project_info, dotnet_build_data, _get_runtime_summary(), _build_runtime_control_state_section())
 
 
@@ -2271,7 +2343,7 @@ func _stop_project_lifecycle(_args: Dictionary) -> Dictionary:
 	return bridge.success({"stopped": true}, "Project stopped")
 
 
-func _execute_runtime_diagnose(args: Dictionary) -> Dictionary:
+func _execute_runtime_diagnose(args: Dictionary, build: Dictionary = {}) -> Dictionary:
 	var include_compile_errors := bool(args.get("include_compile_errors", true))
 	var include_performance := bool(args.get("include_performance", false))
 	var include_gd_errors := bool(args.get("include_gd_errors", false))
@@ -2297,8 +2369,12 @@ func _execute_runtime_diagnose(args: Dictionary) -> Dictionary:
 
 	var compile_errors: Array = []
 	var compile_error_count := 0
+	var compile_available := false
 	if include_compile_errors:
-		var dotnet_data: Dictionary = _helpers().extract_data(bridge.call_atomic("debug_dotnet", {"action": "build"}))
+		if build.is_empty():
+			build = bridge.call_atomic("debug_dotnet", {"action": "get_last_result"})
+		var dotnet_data: Dictionary = _helpers().extract_data(build)
+		compile_available = bool(dotnet_data.get("diagnostics_available", dotnet_data.has("error_count")))
 		compile_error_count = int(dotnet_data.get("error_count", 0))
 		for raw in dotnet_data.get("errors", []):
 			if not (raw is Dictionary):
@@ -2336,6 +2412,7 @@ func _execute_runtime_diagnose(args: Dictionary) -> Dictionary:
 		"runtime_errors": runtime_errors,
 		"compile_error_count": compile_error_count,
 		"compile_errors": compile_errors,
+		"compile_diagnostics_available": compile_available,
 		"performance": performance
 	}
 	if include_gd_errors:
@@ -2351,14 +2428,14 @@ func _schedule_project_auto_stop(timeout_ms: int, scene_label: String) -> void:
 		return
 	_project_lifecycle_timeout_token += 1
 	var token := _project_lifecycle_timeout_token
+	_track_lifecycle_run(token, true)
 	var timer: SceneTreeTimer = tree.create_timer(float(timeout_ms) / 1000.0)
 	timer.timeout.connect(Callable(self, "_on_project_lifecycle_timeout").bind(token, scene_label, timeout_ms), CONNECT_ONE_SHOT)
 
 
 func _on_project_lifecycle_timeout(token: int, scene_label: String, timeout_ms: int) -> void:
-	if token != _project_lifecycle_timeout_token:
+	if token != _project_lifecycle_timeout_token or _is_closed() or _marker_run_ended:
 		return
-	if bridge == null:
-		return
+	_marker_stop_token = -1
 	MCPDebugBuffer.record("info", "system", "project_lifecycle auto-stop: scene=%s timeout_ms=%d" % [scene_label, timeout_ms])
-	bridge.call_atomic("scene_run", {"action": "stop"})
+	_stop_project_after_marker_validation(scene_label, "timeout")

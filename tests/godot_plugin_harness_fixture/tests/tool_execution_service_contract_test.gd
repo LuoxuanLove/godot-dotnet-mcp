@@ -31,6 +31,7 @@ class AsyncExecutor:
 			"data": {
 				"tool_name": tool_name,
 				"action": str(args.get("action", "")),
+				"user_field": args.get("_process_scope"),
 				"async": true
 			}
 		}
@@ -70,8 +71,11 @@ func run_case(_tree: SceneTree) -> Dictionary:
 
 	_events.clear()
 	var async_result: Dictionary = await service.execute_tool_async("async", "probe", {
-		"action": "capture"
+		"action": "capture",
+		"_process_scope": "caller-value"
 	}, _build_context())
+	if async_result.data.user_field != "caller-value":
+		return _failure("Non-process tools must preserve caller arguments named _process_scope.")
 	if not bool(async_result.get("success", false)):
 		return _failure("Tool execution service should execute asynchronous tool runtimes.", async_result)
 	if not bool((async_result.get("data", {}) as Dictionary).get("async", false)):

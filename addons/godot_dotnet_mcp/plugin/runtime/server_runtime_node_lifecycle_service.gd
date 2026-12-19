@@ -149,6 +149,11 @@ func _connect_server_signals(
 func _dispose_node(node: Node) -> void:
 	if node == null or not is_instance_valid(node):
 		return
+	# Clearing the script below bypasses its PREDELETE notification.
+	if node.has_method("dispose"):
+		node.dispose()
+	if not is_instance_valid(node):
+		return
 	if node.get_parent() != null:
 		node.get_parent().remove_child(node)
 	node.set_script(null)

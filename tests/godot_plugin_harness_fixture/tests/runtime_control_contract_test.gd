@@ -92,12 +92,34 @@ func _assert_debugger_bridge_clears_stopped_sessions() -> String:
 		return "Editor debugger bridge should keep the stopped-session callback."
 	var next_callback := source.find("\nfunc _on_session_breaked", start)
 	var stopped_body := source.substr(start, source.length() - start)
+	var wire_start := source.find("func _wire_session(")
+	if wire_start < 0:
+		return "The debugger must wire newly attached sessions."
+	var wire_body := source.substr(wire_start).get_slice("\nfunc ", 0)
+	var in_new_session := false
+	var attachments := 0
+	for line in wire_body.split("\n"):
+		if line.strip_edges().is_empty() or line.strip_edges().begins_with("#"):
+			continue
+		if not line.begins_with("\t\t"):
+			in_new_session = line.strip_edges() == "if is_new_session:"
+		if line.contains("_record_session_state(") and line.contains("\"attached\""):
+			if not in_new_session:
+				return "Repeated debugger synchronization must not emit another attachment."
+			attachments += 1
+	if attachments != 1:
+		return "New debugger sessions must record exactly one attachment."
 	if next_callback > start:
 		stopped_body = source.substr(start, next_callback - start)
 	if stopped_body.find("_record_session_state") == -1 or stopped_body.find("_record_runtime_session_event") == -1:
 		return "Editor debugger bridge should record stopped sessions before cleanup."
 	if stopped_body.find("_wired_sessions.erase(session_id)") == -1:
 		return "Editor debugger bridge should immediately clear stopped sessions from the wired map."
+	var stopped_record := stopped_body.find("_record_runtime_session_event(session_id, \"session_stopped\")")
+	var cursor_read := stopped_body.find("MCPRuntimeDebugStore.get_recent(1)")
+	var owner_update := stopped_body.find("owner.record_marker_run_end(")
+	if stopped_record < 0 or cursor_read <= stopped_record or owner_update <= cursor_read:
+		return "The stopped marker must be recorded before closing the marker cursor."
 	if source.find("func _is_live_session_for_sync(session_id: int) -> bool:") == -1:
 		return "Editor debugger bridge should filter inactive sessions before rewiring live sessions."
 	if source.find("not include_wired and not _is_live_session_for_sync(session_id)") == -1:

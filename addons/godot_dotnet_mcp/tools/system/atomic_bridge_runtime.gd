@@ -18,7 +18,7 @@ func configure(executor_script_paths: Dictionary, executor_dependency_paths: Dic
 	_executor_script_paths = executor_script_paths.duplicate(true)
 	_executor_dependency_paths = executor_dependency_paths.duplicate(true)
 	_runtime_context_provider = runtime_context_provider
-	invalidate()
+	shutdown()
 
 
 func configure_default(runtime_context_provider: Callable = Callable()) -> void:
@@ -30,11 +30,27 @@ func configure_default(runtime_context_provider: Callable = Callable()) -> void:
 
 
 func configure_runtime(context: Dictionary) -> void:
-	_runtime_context = context.duplicate(true)
-	invalidate()
+	# Initial registration carries loader metadata that periodic refreshes omit.
+	# Only changes to the execution context should cancel in-flight work.
+	var execution_context := context.duplicate()
+	for key in ["entry", "reason", "category"]:
+		execution_context.erase(key)
+	if _runtime_context == execution_context:
+		return
+	_runtime_context = execution_context.duplicate(true)
+	shutdown()
 
 
 func invalidate() -> void:
+	for category in _executors.keys():
+		var executor = _executors[category]
+		if executor != null and executor.has_method("has_active_process") and executor.has_active_process():
+			continue
+		_executors.erase(category)
+		dispose_executor(executor)
+
+
+func shutdown() -> void:
 	for executor in _executors.values():
 		dispose_executor(executor)
 	_executors.clear()

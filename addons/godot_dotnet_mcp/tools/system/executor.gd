@@ -41,6 +41,16 @@ func _init() -> void:
 	MCPDebugBuffer.record("debug", "system", "Initialized: %d impls loaded" % _impls.size())
 
 
+func dispose() -> void:
+	for impl in _impls:
+		if impl.has_method("cancel_owned_marker_run"):
+			impl.cancel_owned_marker_run()
+	if _bridge != null:
+		_bridge.shutdown()
+	_impls.clear()
+	_runtime_context.clear()
+
+
 func get_tools() -> Array[Dictionary]:
 	var tools: Array[Dictionary] = []
 	for impl in _impls:

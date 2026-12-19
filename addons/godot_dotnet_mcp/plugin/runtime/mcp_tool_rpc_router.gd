@@ -18,6 +18,7 @@ const DEFAULT_EDITOR_AUTOMATION_STALE_TIMEOUT_MS := 10000
 const DEFAULT_TOOL_CALL_TIMEOUT_MS := 60000
 const MIN_TOOL_CALL_TIMEOUT_MS := 100
 const MAX_RETIRED_TOOL_CALL_TASKS := 32
+const ProcessRunner = preload("res://addons/godot_dotnet_mcp/plugin/runtime/async_process_runner.gd")
 const RETIRED_TOOL_CALL_TASK_TTL_MS := 300000
 const ENV_TOOL_CALL_TIMEOUT_MS := "GODOT_DOTNET_MCP_TOOL_CALL_TIMEOUT_MS"
 const ENV_EDITOR_AUTOMATION_STALE_TIMEOUT_MS := "GODOT_DOTNET_MCP_EDITOR_AUTOMATION_STALE_TIMEOUT_MS"
@@ -66,6 +67,9 @@ class ToolCallTask:
 			owner._complete_tool_call_task(_task_id)
 
 	func release_payload() -> void:
+		var scope = _arguments.get("_process_scope")
+		if not completed and scope is ProcessRunner.Request:
+			scope.retired = true
 		_loader = null
 		_category = ""
 		_tool_name = ""
@@ -195,7 +199,17 @@ func build_tool_call_result_async(params: Dictionary) -> Dictionary:
 	if not bool(automation_guard.get("success", false)):
 		return _create_tool_result_payload(automation_guard, include_structured_content)
 
+	var process_tool := tool_name in ["system_runtime_diagnose", "debug_dotnet"]
+	if process_tool:
+		var scope = params.get("_process_scope")
+		if not (scope is ProcessRunner.Request):
+			scope = ProcessRunner.Request.new()
+		if _tool_call_timeout_ms > 0:
+			scope.deadline = Time.get_ticks_msec() + _tool_call_timeout_ms
+		arguments["_process_scope"] = scope
 	var raw_result = await _execute_tool_with_timeout_async(loader, category, actual_tool_name, arguments, tool_name, automation_guard)
+	if process_tool:
+		arguments.erase("_process_scope")
 	_end_editor_automation_call(automation_guard)
 	var result: Dictionary = _normalize_tool_result(raw_result)
 	if not result.get("success", false):

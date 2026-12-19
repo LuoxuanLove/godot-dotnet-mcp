@@ -14,7 +14,27 @@ const MISSING_EXECUTOR_PATH := TEMP_ROOT + "/missing_executor.gd"
 var _provided_contexts: Array[Dictionary] = []
 
 
+class BusyExecutor:
+	extends RefCounted
+	var disposed := false
+
+	func has_active_process() -> bool:
+		return true
+
+	func dispose() -> void:
+		disposed = true
+
+
 func run_case(_tree: SceneTree) -> Dictionary:
+	var busy := BusyExecutor.new()
+	var isolated = AtomicBridgeRuntimeScript.new()
+	isolated.cache_executor_for_test("debug", busy)
+	isolated.invalidate()
+	if busy.disposed:
+		return _failure("A cache refresh must preserve active process ownership.")
+	isolated.shutdown()
+	if not busy.disposed:
+		return _failure("System runtime shutdown must dispose active process owners.")
 	var setup := _write_fixture_scripts()
 	if not bool(setup.get("success", false)):
 		return setup
@@ -34,6 +54,9 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	}, {}, Callable(self, "_build_context"))
 	runtime.configure_runtime({
 		"tool_loader": "loader-a",
+		"category": "system",
+		"reason": "instantiate",
+		"entry": {"path": "fixture"},
 		"server": "server-a"
 	})
 
@@ -56,6 +79,7 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("Atomic bridge runtime should call sync executors.", first_result)
 	if int(first_result.get("data", {}).get("call_count", 0)) != 1:
 		return _failure("Atomic bridge runtime should expose first executor call count.")
+	runtime.configure_runtime({"tool_loader": "loader-a", "server": "server-a"})
 	var second_result: Dictionary = runtime.dispatch("sync", "probe", {"value": 8})
 	if int(second_result.get("data", {}).get("call_count", 0)) != 2:
 		return _failure("Atomic bridge runtime should cache executor instances between calls.")

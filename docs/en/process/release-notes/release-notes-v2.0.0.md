@@ -54,6 +54,8 @@ A four-language Dock UI style guide now defines the information hierarchy, edito
 
 ### 🧠 C# Semantic Runtime
 
+Project, editor, and lifecycle snapshots report the last explicit build diagnostics and whether they are available. Use `system_runtime_diagnose` with `include_compile_errors=true` for a fresh asynchronous build. Client configuration commands and desktop launch checks now yield between frames.
+
 C# semantic tooling remains part of the installation contract. Asset Library and prepared addon installs include framework-dependent Roslyn runtime files so semantic read and patch workflows continue to work after installation when the machine has the .NET 8 runtime available.
 
 The bundle is isolated from the host project compile surface. The shipped addon does not ask user projects to compile plugin Roslyn or bridge source files, reducing dependency conflicts while preserving semantic C# capabilities.

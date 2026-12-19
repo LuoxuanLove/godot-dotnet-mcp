@@ -61,6 +61,10 @@ func invalidate() -> void:
 	_runtime.invalidate()
 
 
+func shutdown() -> void:
+	_runtime.shutdown()
+
+
 func cache_executor_for_test(category: String, executor) -> void:
 	_runtime.cache_executor_for_test(category, executor)
 
