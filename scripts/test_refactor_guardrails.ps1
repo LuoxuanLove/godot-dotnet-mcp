@@ -185,6 +185,8 @@ function Invoke-GuardrailScenario {
                 "closed" { $text = $text.Replace("[opened, synchronize, reopened, edited, ready_for_review]", "[closed]") }
                 "missing-trusted" { $text = $text.Replace("  workflow_run:", "  # workflow_run:") }
                 "filtered" { $text = $text.Replace("  pull_request:", "  pull_request:`n    paths: [docs/**]") }
+                "run-filtered" { $text = $text.Replace("types: [completed]", "types: [completed]`n    branches: [dev]") }
+                "run-ignored" { $text = $text.Replace("types: [completed]", "types: [completed]`n    branches-ignore: [dev]") }
                 "upstream-rename" { $text = $text.Replace("name: pr-policy", "name: other") }
                 "upstream-event" { $text = $text.Replace("  pull_request:", "  push:") }
             }
@@ -231,7 +233,7 @@ Use Godot Asset Library installation or prepared installable addon contents.
 "@
 
 Invoke-GuardrailScenario -Name "release-facing README install paths" -RootReadmeText $cleanRootReadme -AddonReadmeText $cleanAddonReadme -ShouldPass $true
-foreach ($mutation in @("commented", "closed", "missing-trusted", "filtered", "upstream-rename", "upstream-event")) {
+foreach ($mutation in @("commented", "closed", "missing-trusted", "filtered", "run-filtered", "run-ignored", "upstream-rename", "upstream-event")) {
     Invoke-GuardrailScenario -Name "version policy trigger $mutation" -RootReadmeText $cleanRootReadme -AddonReadmeText $cleanAddonReadme -ShouldPass $false -PolicyMutation $mutation
 }
 Invoke-GuardrailScenario -Name "missing v2.0 tracker MCP fact" -RootReadmeText $cleanRootReadme -AddonReadmeText $cleanAddonReadme -ShouldPass $false -MissingTrackerFact

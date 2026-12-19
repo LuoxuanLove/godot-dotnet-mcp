@@ -266,8 +266,12 @@ foreach ($spec in $workflowGuardSpecs) {
         if ($spec.Path -eq ".github/workflows/pr-policy.yml" -and $workflowText -cnotmatch '(?m)^name: pr-policy[ \t]*\r?$') {
             $errors.Add("The upstream workflow must be named pr-policy.")
         }
-        if ($spec.Path -eq ".github/workflows/version-policy.yml" -and $events -notmatch '(?m)^  workflow_run:\s*\r?\n    workflows: \[pr-policy\]\s*\r?\n    types: \[completed\]') {
-            $errors.Add("Version policy requires the default-branch workflow_run after pr-policy.")
+        if ($spec.Path -eq ".github/workflows/version-policy.yml") {
+            $runBlock = [regex]::Match($events, '(?m)^  workflow_run:\s*\r?\n(?:^    .*\r?\n|^\r?\n)*').Value
+            if ($runBlock -notmatch '(?m)^    workflows: \[pr-policy\]\s*\r?\n    types: \[completed\]' -or
+                $runBlock -match '(?m)^    branches(-ignore)?:') {
+                $errors.Add("Version policy requires unfiltered workflow_run completion after pr-policy.")
+            }
         }
     }
     foreach ($requiredText in $spec.Required) {
