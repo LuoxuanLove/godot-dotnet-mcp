@@ -1130,32 +1130,7 @@ func _execute_editor_log(args: Dictionary) -> Dictionary:
 
 
 func _editor_log_lines(rtl: RichTextLabel) -> PackedStringArray:
-	# Track quoted values before filtering errors or applying the tail limit.
-	var lines := rtl.get_parsed_text().split("\n")
-	var continued_quote := ""
-	var pattern := RegEx.create_from_string("(?i)(?:password|token|secret|credential|authorization|api[_.-]?key|private[_.-]?key)[\"']?\\s*[:=]\\s*([\"'])")
-	for index in range(lines.size()):
-		var line := lines[index]
-		var start := 0
-		if not continued_quote.is_empty():
-			lines[index] = "[redacted]"
-		while start < line.length():
-			if continued_quote.is_empty():
-				var opening := pattern.search(line, start)
-				if opening == null:
-					break
-				continued_quote = opening.get_string(1)
-				start = opening.get_end()
-			var closing := line.find(continued_quote, start)
-			if closing < 0:
-				break
-			var back := closing - 1
-			while back >= 0 and line[back] == "\\":
-				back -= 1
-			if (closing - back - 1) % 2 == 0:
-				continued_quote = ""
-			start = closing + 1
-	return lines
+	return MCPDebugBuffer.editor_lines(rtl.get_parsed_text())
 
 
 func _editor_log_get_output(args: Dictionary) -> Dictionary:

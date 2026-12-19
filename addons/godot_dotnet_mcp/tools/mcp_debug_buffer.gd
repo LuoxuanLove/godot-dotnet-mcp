@@ -3,6 +3,53 @@ extends RefCounted
 class_name MCPDebugBuffer
 
 const MAX_EVENTS := 200
+const REDACTED := "[redacted]"
+const MAX_CREDENTIAL_CONTINUATIONS := 8
+static var _assignment := RegEx.create_from_string("(?i)(?<![a-z0-9_.-])(?:(?:access|refresh)[_.-]?token|client[_.-]?secret|(?:x[_.-]?)?api[_.-]?key|private[_.-]?key|password|token|secret|credential|authorization)(?:\\\\*[\"'])?\\s*[:=]\\s*([\"']?)")
+static var _record_prefix := RegEx.create_from_string("^(?:SCRIPT |USER )?(?:ERROR|WARNING):|^Parse Error:|^Invalid\\b")
+
+
+static func redact_assignment(text: String) -> String:
+	var match_result := _assignment.search(text)
+	if match_result == null:
+		return text
+	return text.left(match_result.get_start()) + REDACTED
+
+
+static func editor_lines(text: String) -> PackedStringArray:
+	var lines := text.split("\n")
+	var quote := ""
+	var remaining := 0
+	for index in range(lines.size()):
+		var line := lines[index]
+		if remaining > 0 and _record_prefix.search(line.strip_edges()) == null:
+			lines[index] = REDACTED
+			remaining -= 1
+			if _has_closing_quote(line, quote, 0):
+				remaining = 0
+			continue
+		remaining = 0
+		var field := _assignment.search(line)
+		if field == null:
+			continue
+		lines[index] = line.left(field.get_start()) + REDACTED
+		for opening in _assignment.search_all(line):
+			quote = opening.get_string(1)
+			if not quote.is_empty() and not _has_closing_quote(line, quote, opening.get_end()):
+				remaining = MAX_CREDENTIAL_CONTINUATIONS
+				break
+	return lines
+
+
+static func _has_closing_quote(line: String, quote: String, start: int) -> bool:
+	var index := start
+	while index < line.length():
+		if line[index] == quote:
+			return true
+		index += 2 if line[index] == "\\" else 1
+	return false
+
+
 const LEVEL_ORDER := {
 	"debug": 0,
 	"info": 1,

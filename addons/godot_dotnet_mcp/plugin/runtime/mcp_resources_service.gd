@@ -32,15 +32,6 @@ const SCRIPT_TEMPLATE_URI := "godot-dotnet-mcp://script/{path}"
 const RESOURCE_TEMPLATE_URI := "godot-dotnet-mcp://resource/{path}"
 const REDACTED_VALUE := "[redacted]"
 const SENSITIVE_KEY_PARTS := ["token", "password", "secret", "api_key", "apikey", "authorization", "credential", "private_key", "privatekey"]
-const SENSITIVE_TEXT_KEYS := [
-	"token", "password", "secret",
-	"api_key", "apikey", "api-key", "apiKey", "x-api-key", "x.api.key", "xApiKey",
-	"authorization", "credential",
-	"private_key", "private-key", "privateKey",
-	"access_token", "access-token", "accessToken",
-	"refresh_token", "refresh-token", "refreshToken",
-	"client_secret", "client-secret", "clientSecret"
-]
 const URL_SCHEME_CHARS := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-."
 const URL_SCHEME_FIRST_CHARS := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 const MAX_RESOURCE_TEXT_BYTES := 524288
@@ -571,18 +562,8 @@ func _is_sensitive_key(key: String) -> bool:
 
 
 func _redact_sensitive_text(text: String) -> String:
-	# Escaped JSON can nest credentials in a quoted diagnostic field.
-	# Withhold that line rather than returning fragments of the inner value.
-	if text.contains("\\\""):
-		var lower := text.to_lower()
-		for key in SENSITIVE_TEXT_KEYS:
-			if lower.contains(str(key).to_lower()):
-				return REDACTED_VALUE
-	var redacted := _redact_url_credentials(text)
-	redacted = _redact_after_marker(redacted, "bearer ", true)
-	for key in SENSITIVE_TEXT_KEYS:
-		redacted = _redact_after_key_delimiter(redacted, str(key))
-	return redacted
+	var redacted := MCPDebugBufferScript.redact_assignment(text)
+	return _redact_after_marker(_redact_url_credentials(redacted), "bearer ", true)
 
 
 func _redact_after_marker(text: String, marker: String, stop_on_space: bool = false) -> String:
@@ -610,65 +591,6 @@ func _redact_after_marker(text: String, marker: String, stop_on_space: bool = fa
 	return result
 
 
-func _redact_after_key_delimiter(text: String, key: String) -> String:
-	var search_from := 0
-	var result := text
-	var lower_key := key.to_lower()
-	while true:
-		var lower_result := result.to_lower()
-		var key_index := lower_result.find(lower_key, search_from)
-		if key_index == -1:
-			return result
-		if not _is_sensitive_text_key_match(result, key_index, key.length()):
-			search_from = key_index + key.length()
-			continue
-		var delimiter_index := key_index + key.length()
-		while delimiter_index < result.length():
-			var delimiter_ch := result.substr(delimiter_index, 1)
-			if delimiter_ch != " " and delimiter_ch != "\t" and delimiter_ch != "\"" and delimiter_ch != "'":
-				break
-			delimiter_index += 1
-		if delimiter_index >= result.length():
-			return result
-		var delimiter := result.substr(delimiter_index, 1)
-		if delimiter != ":" and delimiter != "=":
-			search_from = key_index + key.length()
-			continue
-		var value_start := delimiter_index + 1
-		while value_start < result.length() and result.substr(value_start, 1) in [" ", "\t"]:
-			value_start += 1
-		var quote := result.substr(value_start, 1)
-		if quote in ["\"", "'"]:
-			value_start += 1
-		else:
-			quote = ""
-		var value_end := value_start
-		while value_end < result.length():
-			var ch := result.substr(value_end, 1)
-			if not quote.is_empty():
-				if ch == quote:
-					break
-				if ch == "\\" and value_end + 1 < result.length():
-					value_end += 1
-			elif ch in ["\n", "\r", ";", ",", "&", "\"", "'"]:
-				break
-			value_end += 1
-		result = result.substr(0, value_start) + REDACTED_VALUE + result.substr(value_end)
-		search_from = value_start + REDACTED_VALUE.length()
-	return result
-
-
-func _is_sensitive_text_key_match(text: String, key_index: int, key_length: int) -> bool:
-	if key_index > 0 and _is_key_token_char(text.substr(key_index - 1, 1)):
-		return false
-	var after_index := key_index + key_length
-	if after_index < text.length() and _is_key_token_char(text.substr(after_index, 1)):
-		return false
-	return true
-
-
-func _is_key_token_char(ch: String) -> bool:
-	return not ch.is_empty() and URL_SCHEME_CHARS.find(ch) != -1
 
 
 func _redact_url_credentials(text: String) -> String:
