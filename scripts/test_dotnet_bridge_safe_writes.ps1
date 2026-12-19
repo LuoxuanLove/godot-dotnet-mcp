@@ -195,6 +195,9 @@ try {
     }
     $nestedResponse = Join-Path $stageRoot "new-directory/response.json"
     foreach ($attempt in 1..2) {
+        if ($attempt -eq 2) {
+            [System.IO.File]::WriteAllText($nestedResponse, '{"success":false}')
+        }
         & $bridgeExe --response-json-file $nestedResponse --capabilities
         if ($LASTEXITCODE -ne 0 -or -not (Get-Content -LiteralPath $nestedResponse -Raw -Encoding UTF8 | ConvertFrom-Json).success) {
             throw "Creating or replacing an ordinary response file failed."
