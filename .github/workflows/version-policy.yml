@@ -83,7 +83,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $pr.headRefOid -notmatch '^[0-9a-f]{40}$' -or -not $pr.baseRefName) {
             throw "Unable to resolve pull request commits."
           }
-          $baseName = [uri]::EscapeDataString($pr.baseRefName)
+          $baseName = ($pr.baseRefName.Split('/') | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/'
           $baseSha = gh api "repos/$env:REPOSITORY/git/ref/heads/$baseName" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0 -or $baseSha -notmatch '^[0-9a-f]{40}$') {
             throw "Unable to resolve the current target branch tip."

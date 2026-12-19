@@ -256,7 +256,8 @@ foreach ($spec in $workflowGuardSpecs) {
     }
     $workflowText = Get-Content -LiteralPath $workflowPath -Raw -Encoding UTF8
     if ($spec.Path -in @(".github/workflows/version-policy.yml", ".github/workflows/pr-policy.yml")) {
-        $events = [regex]::Match($workflowText, '(?m)^on:\s*\r?\n(?:^[ \t]+.*\r?\n|^\r?\n)*').Value
+        # Normalize EOF so final filter lines participate in every block match.
+        $events = [regex]::Match(($workflowText + "`n"), '(?m)^on:\s*\r?\n(?:^[ \t]+.*\r?\n|^\r?\n)*').Value
         $prEvents = [regex]::Match($events, '(?m)^  pull_request:\s*\r?\n    types: *\[([^\]]+)\]').Groups[1].Value -split ', *'
         $prBlock = [regex]::Match($events, '(?m)^  pull_request:\s*\r?\n(?:^    .*\r?\n|^\r?\n)*').Value
         if ($prEvents -notcontains "opened" -or $prEvents -notcontains "synchronize" -or
