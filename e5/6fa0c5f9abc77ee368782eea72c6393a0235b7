@@ -1,0 +1,36 @@
+addons/godot_dotnet_mcp/plugin/runtime/mcp_tool_rpc_router.gd
+  s_8f17038b33b01e::t_2f4788b956665d 202-203,211-212
+tests/godot_plugin_harness_fixture/tests/tool_execution_service_contract_test.gd
+  s_8f17038b33b01e::t_7ecd174449a136 34,74-75,77-78
+addons/godot_dotnet_mcp/plugin/runtime/mcp_http_server.gd
+  s_8f17038b33b01e::t_2f4788b956665d 230,236
+addons/godot_dotnet_mcp/tools/system/impl_project.gd
+  s_8f17038b33b01e::t_2f4788b956665d 44,1939-1940,1942,1946,2155-2160
+  s_8f17038b33b01e::t_ee00366938f3c1 2161-2162
+tests/godot_plugin_harness_fixture/tests/http_request_router_contract_test.gd
+  s_8f17038b33b01e::t_2f4788b956665d 14,18-19,174-179
+tests/godot_plugin_harness_fixture/tests/system_project_executor_contract_test.gd
+  s_8f17038b33b01e::t_7ecd174449a136 836-846
+addons/godot_dotnet_mcp/tools/system/executor.gd
+  s_8f17038b33b01e::t_2f4788b956665d 45-47
+addons/godot_dotnet_mcp/tools/core/tool_execution_service.gd
+  s_8f17038b33b01e::t_2f4788b956665d 23-28,40-41
+addons/godot_dotnet_mcp/plugin/runtime/async_process_runner.gd
+  s_8f17038b33b01e::t_2f4788b956665d 43,72-75,133-143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e56fa0c5f9abc77ee368782eea72c6393a0235b7",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
