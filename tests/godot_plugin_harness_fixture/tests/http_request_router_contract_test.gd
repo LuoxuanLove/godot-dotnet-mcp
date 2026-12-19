@@ -180,8 +180,10 @@ func run_case(_tree: SceneTree) -> Dictionary:
 			return _failure("An invalid authority must never be advertised.")
 	if router._build_mcp_absolute_url({"host": "[::1]:3000"}) != "http://[::1]:3000/mcp":
 		return _failure("Bracketed loopback IPv6 must remain usable.")
-	if router._build_mcp_absolute_url({"host": "10.0.0.8:3000"}) != "https://10.0.0.8:3000/mcp":
-		return _failure("Non-loopback endpoints must advertise HTTPS.")
+	if router._build_mcp_absolute_url({"host": "10.0.0.8:3000"}) != "http://10.0.0.8:3000/mcp":
+		return _failure("Direct HTTP endpoints must advertise the actual listener scheme.")
+	if not router._is_host_allowed("localhost:0003000"):
+		return _failure("Leading zeroes must not change the port range.")
 
 	var missing_host_response: Dictionary = await router.route_request_async("POST", "/mcp", "{\"jsonrpc\":\"2.0\"}", {"content-type": "application/json", "mcp-protocol-version": ProtocolFactsScript.get_protocol_version()})
 	if int(missing_host_response.get("status", 0)) != 403 or str(missing_host_response.get("error", "")) != "HTTP Host is not allowed":

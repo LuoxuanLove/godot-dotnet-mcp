@@ -20,7 +20,7 @@ var _sse_event_queue = null
 var _owns_sse_event_queue := false
 var _allowed_cors_origins: Array[String] = []
 var _allowed_hosts: Array[String] = []
-static var _authority_pattern := RegEx.create_from_string("^(?:\\[([a-f0-9:.]+)\\]|([a-z0-9._-]+))(?::([0-9]{1,5}))?$")
+static var _authority_pattern := RegEx.create_from_string("^(?:\\[([a-f0-9:.]+)\\]|([a-z0-9._-]+))(?::0*([0-9]{1,5}))?$")
 var _trust_proxy_headers := false
 
 
@@ -489,11 +489,8 @@ func _build_mcp_absolute_url(headers: Dictionary) -> String:
 	var host := str(headers.get("host", "")).strip_edges()
 	if host.is_empty():
 		host = "127.0.0.1:3000"
-	var hostname := _normalize_host_name(host)
 	if not _is_host_allowed(host):
 		return ""
-	if hostname not in ["localhost", "127.0.0.1", "::1"]:
-		return "https://%s/mcp" % host
 	var scheme := "http"
 	var forwarded_proto := str(headers.get("x-forwarded-proto", "")).strip_edges().to_lower()
 	if _trust_proxy_headers and (forwarded_proto == "http" or forwarded_proto == "https"):
