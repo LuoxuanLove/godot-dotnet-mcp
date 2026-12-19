@@ -125,11 +125,10 @@ func sync_archive_to_addon(archive_path: String, addon_root_path: String) -> Dic
 			return _sync_error_after_rollback(str(backup_result.get("error", "Failed to prepare rollback state for %s." % target_path)), rollback_state)
 		var write_result := _replace_verified(target_path, content, rollback_state[target_path])
 		if not write_result.success:
-			if not rollback_state[target_path].has("written"):
+			if not rollback_state[target_path].has("written") and not rollback_state[target_path].has("cleanup_error"):
 				rollback_state.erase(target_path)
 			reader.close()
 			return _sync_error_after_rollback(write_result.error, rollback_state)
-		rollback_state[target_path]["written"] = content
 		written += 1
 	reader.close()
 	var mirror_result := delete_stale_paths(addon_root, expected_files)
@@ -165,6 +164,40 @@ func _store_candidate(file: FileAccess, content: PackedByteArray) -> void:
 	file.store_buffer(content)
 
 
+func _remove_sidecar(path: String) -> Error:
+	return DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func _discard_sidecar(path: String, snapshot: Dictionary) -> void:
+	if not _valid_project_path(path) or _remove_sidecar(path) != OK:
+		snapshot["cleanup_error"] = tr("Could not remove update sidecar: %s") % path
+
+
+func _move_to_empty(source: String, destination: String) -> Error:
+	var absolute := ProjectSettings.globalize_path(destination)
+	if not _valid_project_path(source) or not _valid_project_path(destination):
+		return ERR_INVALID_PARAMETER
+	if FileAccess.file_exists(destination) or DirAccess.dir_exists_absolute(absolute):
+		return ERR_ALREADY_EXISTS
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(source), absolute)
+
+
+func _restore_capture(path: String, captured: String, snapshot: Dictionary) -> void:
+	if _move_to_empty(captured, path) != OK:
+		snapshot["cleanup_error"] = tr("Original file retained for manual recovery: %s") % captured
+
+
+# Verify the actual file moved out of the way, including edits made after backup.
+func _capture(path: String, snapshot: Dictionary) -> String:
+	var captured := FileTransaction.build_sidecar_path(path, "bak")
+	if _move_to_empty(path, captured) != OK:
+		return ""
+	if not _matches_snapshot(captured, snapshot):
+		_restore_capture(path, captured, snapshot)
+		return ""
+	return captured
+
+
 func _replace_verified(path: String, content: PackedByteArray, snapshot: Dictionary) -> Dictionary:
 	var temp := FileTransaction.build_sidecar_path(path, "tmp")
 	if not _valid_project_path(temp) or FileAccess.file_exists(temp):
@@ -176,14 +209,25 @@ func _replace_verified(path: String, content: PackedByteArray, snapshot: Diction
 	output.close()
 	var verify := FileAccess.get_file_as_bytes(temp)
 	var verify_error := FileAccess.get_open_error()
-	var absolute_temp := ProjectSettings.globalize_path(temp)
-	if verify_error != OK or verify != content or not _matches_snapshot(path, snapshot):
-		DirAccess.remove_absolute(absolute_temp)
-		return {"success": false, "error": tr("Update verification failed or destination changed: %s") % path}
-	var replace_error := DirAccess.rename_absolute(absolute_temp, ProjectSettings.globalize_path(path))
-	if replace_error != OK:
-		DirAccess.remove_absolute(absolute_temp)
+	if verify_error != OK or verify != content:
+		_discard_sidecar(temp, snapshot)
+		return {"success": false, "error": tr("Update verification failed: %s") % path}
+	var captured := ""
+	if snapshot.existed or snapshot.has("written"):
+		captured = _capture(path, snapshot)
+		if captured.is_empty():
+			_discard_sidecar(temp, snapshot)
+			return {"success": false, "error": tr("Update destination changed: %s") % path}
+	if _move_to_empty(temp, path) != OK:
+		_discard_sidecar(temp, snapshot)
+		if not captured.is_empty():
+			_restore_capture(path, captured, snapshot)
 		return {"success": false, "error": tr("Failed to replace update file: %s") % path}
+	snapshot["written"] = content
+	if not captured.is_empty():
+		_discard_sidecar(captured, snapshot)
+	if snapshot.has("cleanup_error"):
+		return {"success": false, "error": snapshot.cleanup_error}
 	return {"success": true}
 
 
@@ -390,9 +434,22 @@ func _remember_created_directories(rollback_state: Dictionary, addon_root: Strin
 
 func _rollback_written_files(rollback_state: Dictionary) -> Dictionary:
 	var errors: Array = []
-	for target_path in rollback_state.keys():
-		if str(target_path) == ROLLBACK_CREATED_DIRS_KEY:
+	# Release space occupied by newly installed files before staging originals.
+	var created: Array = []
+	var originals: Array = []
+	for path in rollback_state:
+		if path == ROLLBACK_CREATED_DIRS_KEY:
 			continue
+		var entry: Dictionary = rollback_state[path]
+		if entry.has("cleanup_error"):
+			errors.append(entry.cleanup_error)
+			if not entry.has("written"):
+				continue
+		if entry.get("existed", false) or entry.get("was_directory", false):
+			originals.append(path)
+		else:
+			created.append(path)
+	for target_path in created + originals:
 		var state: Dictionary = rollback_state.get(target_path, {})
 		var existed := bool(state.get("existed", false))
 		var was_directory := bool(state.get("was_directory", false))
@@ -426,19 +483,27 @@ func _rollback_written_files(rollback_state: Dictionary) -> Dictionary:
 			if dir_error != OK:
 				errors.append("Failed to recreate rollback directory %s: %s" % [target_dir, dir_error])
 				continue
-			var file := FileAccess.open(str(target_path), FileAccess.WRITE)
-			if file == null:
-				errors.append("Failed to restore rollback file %s: %s" % [str(target_path), FileAccess.get_open_error()])
-				continue
-			file.store_buffer(content)
-			file.close()
-			var restored := FileAccess.get_file_as_bytes(str(target_path))
-			if restored != content or FileAccess.get_open_error() != OK:
-				errors.append("Failed to verify rollback file %s." % str(target_path))
-		elif not was_directory and (FileAccess.file_exists(str(target_path)) or DirAccess.dir_exists_absolute(absolute_path)):
-			var remove_error := DirAccess.remove_absolute(absolute_path)
-			if remove_error != OK:
-				errors.append("Failed to remove rollback-created file %s: %s" % [str(target_path), remove_error])
+			var prior := {"existed": FileAccess.file_exists(target_path), "content": state.get("written", PackedByteArray())}
+			if state.has("written"):
+				prior["existed"] = true
+			elif state.get("removed", false):
+				prior["existed"] = false
+			elif prior.existed:
+				prior.content = FileAccess.get_file_as_bytes(target_path)
+				if FileAccess.get_open_error() != OK:
+					errors.append(tr("Cannot read rollback target: %s") % target_path)
+					continue
+			var restore := _replace_verified(target_path, content, prior)
+			if not restore.success:
+				errors.append(restore.error)
+				if prior.has("cleanup_error") and prior.cleanup_error != restore.error:
+					errors.append(prior.cleanup_error)
+		elif FileAccess.file_exists(target_path):
+			var captured := _capture(target_path, state)
+			if captured.is_empty():
+				errors.append(state.get("cleanup_error", tr("Rollback target changed: %s") % target_path))
+			elif _remove_sidecar(captured) != OK:
+				errors.append(tr("Failed to remove rollback file: %s") % captured)
 	var created_dirs: Array = rollback_state.get(ROLLBACK_CREATED_DIRS_KEY, [])
 	created_dirs.sort_custom(func(a, b): return str(a).count("/") > str(b).count("/"))
 	for created_dir in created_dirs:
@@ -506,17 +571,19 @@ func _delete_stale_paths_recursive(addon_root: String, relative_dir: String, exp
 		var backup := _remember_rollback_state(removed, stale_path)
 		if not backup.success:
 			return backup
-		if not removed[stale_path].existed or not _matches_snapshot(stale_path, removed[stale_path]):
-			removed.erase(stale_path)
+		var state: Dictionary = removed[stale_path]
+		var captured := _capture(stale_path, state) if state.existed else ""
+		if captured.is_empty():
+			if not state.has("cleanup_error"):
+				removed.erase(stale_path)
 			return {"success": false, "error": tr("Stale file changed during cleanup: %s") % stale_file}
-		var remove_file_error := DirAccess.remove_absolute(ProjectSettings.globalize_path(stale_path))
-		if remove_file_error != OK:
-			removed.erase(stale_path)
-		if remove_file_error != OK and remove_file_error != ERR_FILE_NOT_FOUND:
-			return {"success": false, "error": "Failed to remove stale update file %s: %s" % [stale_file, remove_file_error]}
-		if remove_file_error == OK:
-			removed[stale_path]["removed"] = true
-			deleted_files += 1
+		if _remove_sidecar(captured) != OK:
+			_restore_capture(stale_path, captured, state)
+			if not state.has("cleanup_error"):
+				removed.erase(stale_path)
+			return {"success": false, "error": tr("Failed to remove stale update file: %s") % stale_file}
+		state["removed"] = true
+		deleted_files += 1
 	for child_dir in child_dirs:
 		var child_result: Dictionary = _delete_stale_paths_recursive(addon_root, child_dir, expected_files, removed)
 		if not bool(child_result.get("success", false)):

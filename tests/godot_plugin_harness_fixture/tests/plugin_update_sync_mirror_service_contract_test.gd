@@ -8,6 +8,20 @@ const PluginUpdateSyncMirrorServiceScript = preload("res://addons/godot_dotnet_m
 class MirrorProbe:
 	extends PluginUpdateSyncMirrorServiceScript
 
+	var truncate := true
+	var lock_temp := false
+	var fail_publish := false
+
+	func _move_to_empty(source: String, destination: String) -> Error:
+		if fail_publish and source.ends_with(".tmp"):
+			return ERR_CANT_OPEN
+		return super._move_to_empty(source, destination)
+
+	func _remove_sidecar(path: String) -> Error:
+		if lock_temp and path.ends_with(".tmp"):
+			return ERR_CANT_OPEN
+		return super._remove_sidecar(path)
+
 	var linked := ""
 	var backups := 0
 	var fail_listing := false
@@ -15,7 +29,7 @@ class MirrorProbe:
 	var change_after_backup := false
 
 	func _store_candidate(file: FileAccess, content: PackedByteArray) -> void:
-		file.store_buffer(content.slice(0, 1))
+		file.store_buffer(content.slice(0, 1) if truncate else content)
 
 	func _begin_listing(dir: DirAccess) -> Error:
 		if fail_listing and dir.get_current_dir().ends_with("/child"):
@@ -48,10 +62,30 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var short_file := root.path_join("short.txt")
 	_write_text(short_file, "original")
 	var snapshot := {}
-	service._remember_rollback_state(snapshot, short_file)
+	var saved: Dictionary = service._remember_rollback_state(snapshot, short_file)
+	if not saved.success:
+		return _failure("Failed to snapshot the short-write fixture.", saved)
 	var short_write := probe._replace_verified(short_file, "replacement".to_utf8_buffer(), snapshot[short_file])
 	if short_write.success or FileAccess.get_file_as_string(short_file) != "original":
 		return _failure("A short staged write must leave the destination intact.")
+	if DirAccess.get_files_at(root).size() != 1:
+		return _failure("Short writes must clean up their sidecar.")
+	probe.truncate = false
+	probe.fail_publish = true
+	var failed := probe._replace_verified(short_file, "new".to_utf8_buffer(), snapshot[short_file])
+	if failed.success or FileAccess.get_file_as_string(short_file) != "original" or DirAccess.get_files_at(root).size() != 1:
+		return _failure("Failed publication must restore the captured original.")
+	probe.fail_publish = false
+	probe.truncate = true
+	probe.lock_temp = true
+	var blocked := probe._replace_verified(short_file, "new".to_utf8_buffer(), snapshot[short_file])
+	var recovery := probe._sync_error_after_rollback("blocked cleanup", snapshot)
+	if blocked.success or not recovery.dirty or recovery.recovered or not str(recovery.rollback_error).contains(".tmp"):
+		return _failure("Failed temporary cleanup must report a dirty recovery.", recovery)
+	probe.truncate = false
+	probe.lock_temp = false
+	_remove_tree(root)
+	_write_text(short_file, "original")
 	probe.change_after_backup = true
 	var changed := probe.delete_stale_paths(root, {})
 	if changed.success or FileAccess.get_file_as_string(short_file) != "edited after backup":
@@ -133,7 +167,9 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		var edit_path := root.path_join(name)
 		if name == "existing.gd":
 			_write_text(edit_path, "before")
-		service._remember_rollback_state(archive_state, edit_path)
+		var remember: Dictionary = service._remember_rollback_state(archive_state, edit_path)
+		if not remember.success:
+			return _failure("Failed to snapshot the edit fixture.", remember)
 		archive_state[edit_path]["written"] = "archive".to_utf8_buffer()
 		_write_text(edit_path, "concurrent")
 	var edit_result: Dictionary = service._sync_error_after_rollback("interrupted", archive_state)
