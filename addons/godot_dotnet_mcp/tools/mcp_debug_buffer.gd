@@ -41,16 +41,19 @@ static func editor_lines(text: String) -> PackedStringArray:
 	for index in range(lines.size()):
 		var line := lines[index]
 		var start := 0
-		var new_record := _record_prefix.search(line.strip_edges()) != null
+		var marker := _record_prefix.search(line.strip_edges())
+		var new_record := marker != null
+		var masked_record := false
 		if new_record:
 			pending = false
 			# The next assignment owns its opening delimiter, even after a truncated record.
 			if not quote.is_empty():
 				var assignment := _assignment.search(line)
 				var end := _closing_quote(line, quote, 0)
-				if assignment != null and (end < 0 or assignment.get_start() < end):
+				if assignment != null and not assignment.get_string(1).is_empty() and (end < 0 or assignment.get_start() < end):
 					# The prefix might still contain part of the old secret.
-					lines[index] = REDACTED
+					lines[index] = marker.get_string() + " " + REDACTED
+					masked_record = true
 					quote = ""
 		if pending:
 			lines[index] = REDACTED
@@ -77,7 +80,7 @@ static func editor_lines(text: String) -> PackedStringArray:
 			if closing < 0:
 				continue
 			start = closing + 1
-		elif lines[index] != REDACTED:
+		elif not masked_record and lines[index] != REDACTED:
 			lines[index] = redact_assignment(line)
 		quote = ""
 		while start < line.length():
