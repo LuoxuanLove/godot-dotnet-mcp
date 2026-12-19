@@ -86,6 +86,8 @@ static func editor_lines(text: String) -> PackedStringArray:
 				continue
 		if not quote.is_empty():
 			lines[index] = REDACTED
+			if marker != null and marker.get_string().ends_with(":"):
+				lines[index] = marker.get_string() + " " + REDACTED
 			var closing := _closing_quote(line, quote, start)
 			if closing < 0:
 				continue

@@ -145,6 +145,9 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	if recovered.size() != 3 or not recovered.has("WARNING: next record") or not recovered[2].contains("Missing node"):
 		return _failure("A separate JSON diagnostic cannot close a truncated credential.")
 	var trailing := buffer.editor_lines("private_key=\"unfinished\nERROR: {\"message\":\"Missing node\"}\nBuild completed")
+	var ambiguous := buffer.editor_lines("private_key=\"unfinished\nERROR: Missing node\nWARNING: password=\"second")
+	if not ambiguous.has("ERROR: [redacted]") or not ambiguous.has("WARNING: [redacted]"):
+		return _failure("Ambiguous credential continuations must keep explicit severity markers.")
 	if not trailing.has("Build completed") or not JSON.stringify(trailing).contains("Missing node"):
 		return _failure("An independent error must release an unterminated credential before the next status.")
 	for ending in ["end token=\"", "Invalid end token=\"", "Invalid end token=\"  ", "Invalid end token=\"\r\n", "Invalid end token=\" status=ok"]:
