@@ -82,7 +82,7 @@ The v2.0 line also splits many large root domain implementations into focused ex
 
 This release includes guardrails for the refactor rather than only feature text. Validation now covers public tool removals, root monolith closure, catalog facts, optional capability advertisement, changelog structure, release-note wording, Roslyn runtime bundle shape, clean Asset Library installs, safe bridge writes, and MCP 2025-11-25 conformance contracts.
 
-Runtime contracts now cover JSON-RPC cancellation notifications, bounded non-editor tool-call timeouts, editor automation watchdog release, and the direct `ToolCatalogManifest` catalog path.
+Editor automation now returns a timeout to the caller while keeping conflicting actions blocked until the original operation finishes. Runtime checks also cover JSON-RPC cancellation, non-editor timeouts and direct `ToolCatalogManifest` lookup.
 
 Compatibility is deliberately explicit: older discovery calls and legacy transports are documented as compatibility paths, while the default client guidance points to Resources, Prompts, canonical Tools, Streamable HTTP, and newline stdio.
 
