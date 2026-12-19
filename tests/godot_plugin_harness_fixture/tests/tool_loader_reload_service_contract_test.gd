@@ -31,6 +31,7 @@ class FakeReloadContext:
 	var instantiate_definitions: Dictionary = {}
 	var empty_enabled_categories: Dictionary = {}
 	var unloaded: Array = []
+	var disposed: Array = []
 	var refresh_count := 0
 	var runtime_refresh_count := 0
 	var lsp_reset_count := 0
@@ -58,6 +59,7 @@ class FakeReloadContext:
 			"reset_gdscript_lsp_diagnostics_service": Callable(self, "reset_gdscript_lsp_diagnostics_service"),
 			"category_has_enabled_tools": Callable(self, "category_has_enabled_tools"),
 			"unload_runtime": Callable(self, "unload_runtime"),
+			"dispose_executor": func(executor): disposed.append(executor),
 			"make_reload_status": Callable(self, "make_reload_status"),
 			"update_reload_status": Callable(self, "update_reload_status"),
 			"get_disabled_tools": Callable(self, "get_disabled_tools"),
@@ -170,10 +172,13 @@ func run_case(_tree: SceneTree) -> Dictionary:
 
 	var success := FakeReloadContext.new()
 	success.entries_by_category = {"system": {"hot_reloadable": true}}
-	success.runtime_by_category = {"system": {"version": 2, "load_count": 3}}
+	var previous := FakeExecutor.new()
+	success.runtime_by_category = {"system": {"version": 2, "load_count": 3, "instance": previous}}
 	success.definitions_by_category = {"system": [{"name": "old"}]}
 	success.instantiate_definitions = {"system": [{"name": "new_probe"}]}
 	var success_status: Dictionary = service.reload_domain("system", success.build())
+	if success.disposed != [previous]:
+		return _failure("A successful reload must dispose the replaced runtime exactly once.")
 	if not _reloaded_domains(success_status).has("system"):
 		return _failure("Reload service should report successful domain reloads.")
 	if int((success.runtime_by_category.get("system", {}) as Dictionary).get("version", 0)) != 3:

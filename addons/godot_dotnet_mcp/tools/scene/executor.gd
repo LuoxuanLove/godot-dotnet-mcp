@@ -182,22 +182,31 @@ func _execute_run(args: Dictionary) -> Dictionary:
 
 	match action:
 		"play_main":
+			_clear_marker_owner(ei)
 			ei.play_main_scene()
 			return _success(null, "Playing main scene")
 		"play_current":
+			_clear_marker_owner(ei)
 			ei.play_current_scene()
 			return _success(null, "Playing current scene")
 		"play_custom":
 			var path = _normalize_res_path(args.get("path", ""))
 			if path.is_empty():
 				return _error("Path required for play_custom")
+			_clear_marker_owner(ei)
 			ei.play_custom_scene(path)
 			return _success({"path": path}, "Playing scene: %s" % path)
 		"stop":
+			_clear_marker_owner(ei)
 			ei.stop_playing_scene()
 			return _success(null, "Stopped playing scene")
 		_:
 			return _error("Unknown action: %s" % action)
+
+
+func _clear_marker_owner(editor) -> void:
+	if editor.has_meta(&"_godot_dotnet_mcp_marker_owner"):
+		editor.remove_meta(&"_godot_dotnet_mcp_marker_owner")
 
 
 func _execute_bindings(args: Dictionary) -> Dictionary:

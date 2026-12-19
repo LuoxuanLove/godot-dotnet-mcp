@@ -58,19 +58,20 @@ func reload_domain(category: String, context: Dictionary) -> Dictionary:
 		"last_error": null
 	}
 	var definitions: Array = _call_array(context.get("extract_tool_definitions", Callable()), [category, executor])
-	if definitions.is_empty():
-		if allow_empty_definitions:
-			definitions_by_category[category] = []
-			_finalize_successful_reload(category, context, reload_started, "Domain %s reloaded with no tool definitions (allowed) (%.0fms)" % [category, _elapsed_ms(reload_started)])
-			return _call_status(context, _make_reload_status(context, "reload_domain", [category], [], [], _elapsed_ms(reload_started)))
+	var previous = old_runtime.get("instance")
+	if definitions.is_empty() and not allow_empty_definitions:
 		_call_void(context.get("record_reload_incident", Callable()), [category, "Reloaded tool domain did not expose any tool definitions", "reload_domain"])
 		_restore_previous_state(category, state_before, runtime_by_category, definitions_by_category)
+		if executor != null and executor != previous:
+			_call_void(context.get("dispose_executor", Callable()), [executor])
 		return _call_status(context, _make_reload_status(context, "reload_domain", [], [], [{
 			"domain": category,
 			"error": "Reloaded tool domain did not expose any tool definitions"
 		}], _elapsed_ms(reload_started)))
 
 	definitions_by_category[category] = definitions
+	if previous != null and previous != executor:
+		_call_void(context.get("dispose_executor", Callable()), [previous])
 	_finalize_successful_reload(category, context, reload_started, "Domain %s reloaded: %d tools (%.0fms)" % [category, definitions.size(), _elapsed_ms(reload_started)])
 	return _call_status(context, _make_reload_status(context, "reload_domain", [category], [], [], _elapsed_ms(reload_started)))
 

@@ -842,7 +842,7 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		"action": "start", "auto_stop": true, "success_markers": ["not yet ready"],
 		"timeout_ms": 80, "poll_interval_ms": 10
 	})
-	if cancelled.success or owned_bridge.scene_run_actions != ["play_main", "stop"]:
+	if cancelled.success or cancelled.get("error") != tr("Project lifecycle session closed.") or owned_bridge.scene_run_actions != ["play_main", "stop"]:
 		return _failure("Disposing an owned marker run must stop it exactly once before bridge shutdown.")
 	var marker_success_bridge = FakeBridge.new(FakeToolLoader.new())
 	marker_success_bridge.runtime_events_after_start = [{"event_id": 1, "kind": "runtime_log", "payload": {"message": "BOOT READY", "level": "info"}}]

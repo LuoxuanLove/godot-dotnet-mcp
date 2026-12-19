@@ -42,6 +42,8 @@ const _RUN_LOG_MARKER_MAX_COUNT := 32
 const _RUN_LOG_MARKER_MAX_LENGTH := 256
 var _project_lifecycle_timeout_token := 0
 var _marker_stop_token := -1
+var _marker_scene := ""
+const MARKER_OWNER := &"_godot_dotnet_mcp_marker_owner"
 
 const HANDLED_TOOLS := [
 	"project_state", "editor_state", "project_configure",
@@ -1938,6 +1940,10 @@ func _execute_project_lifecycle_with_log_markers(args: Dictionary) -> Dictionary
 	_project_lifecycle_timeout_token += 1
 	var token := _project_lifecycle_timeout_token
 	_marker_stop_token = token if auto_stop else -1
+	if auto_stop and Engine.is_editor_hint() and Engine.has_singleton("EditorInterface"):
+		var editor := Engine.get_singleton("EditorInterface")
+		_marker_scene = str(editor.get_playing_scene())
+		editor.set_meta(MARKER_OWNER, get_instance_id())
 	var validation: Dictionary = await _wait_for_runtime_log_marker(success_markers, failure_markers, baseline, timeout_ms, poll_interval_ms, log_tail)
 	if _is_closed() or token != _project_lifecycle_timeout_token:
 		return {"success": false, "error": tr("Project lifecycle session closed.")}
@@ -2161,6 +2167,13 @@ func cancel_owned_marker_run() -> void:
 
 
 func _stop_project_after_marker_validation(scene_label: String, validation_status: String) -> Dictionary:
+	if Engine.is_editor_hint() and Engine.has_singleton("EditorInterface"):
+		var editor := Engine.get_singleton("EditorInterface")
+		if not editor.has_meta(MARKER_OWNER) or editor.get_meta(MARKER_OWNER) != get_instance_id():
+			return {"success": false, "error": tr("The original marker run is no longer active.")}
+		editor.remove_meta(MARKER_OWNER)
+		if not editor.is_playing_scene() or _marker_scene.is_empty() or editor.get_playing_scene() != _marker_scene:
+			return {"success": false, "error": tr("The active scene changed during marker validation.")}
 	MCPDebugBuffer.record("info", "system", "project_lifecycle marker validation auto-stop: scene=%s status=%s" % [scene_label, validation_status])
 	return bridge.call_atomic("scene_run", {"action": "stop"})
 

@@ -32,6 +32,9 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 		return {"success": false, "error": tr("Process execution requires an active SceneTree.")}
 	if request != null and request.expired():
 		return {"success": false, "error": tr("Process request cancelled.")}
+	for tracked_pid in _active_processes.keys():
+		if _active_processes[tracked_pid].get("unconfirmed", false) and not OS.is_process_running(tracked_pid):
+			_active_processes.erase(tracked_pid)
 	if _active_processes.size() >= MAX_ACTIVE_PROCESSES:
 		return {"success": false, "error": tr("Too many active subprocesses.")}
 	var process := OS.execute_with_pipe(executable, arguments, false)
@@ -63,12 +66,22 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 	if OS.is_process_running(pid):
 		_begin_stop(pid, job)
 	if job.stopping:
-		var terminator: int = job.terminator
 		var stop_deadline := Time.get_ticks_msec() + EXIT_CONFIRMATION_MSEC
-		while terminator > 0 and OS.is_process_running(terminator) and Time.get_ticks_msec() < stop_deadline:
-			await tree.process_frame
-		if job.tree and (terminator <= 0 or OS.get_process_exit_code(terminator) != 0):
-			job.error = FAILED
+		if job.tree:
+			for attempt in range(3):
+				var terminator: int = job.terminator
+				while terminator > 0 and OS.is_process_running(terminator) and Time.get_ticks_msec() < stop_deadline:
+					await tree.process_frame
+				if terminator > 0 and OS.get_process_exit_code(terminator) == 0:
+					break
+				if OS.get_name() == "Windows" or not OS.is_process_running(pid) or attempt == 2 or Time.get_ticks_msec() >= stop_deadline:
+					job.error = FAILED
+					break
+				# The child can still be between fork and setsid at the first attempt.
+				await tree.process_frame
+				if not OS.is_process_running(pid):
+					break
+				job.terminator = _signal_unix_group(pid)
 		if OS.is_process_running(pid) and job.tree and OS.get_name() == "Windows":
 			var fallback_error := OS.kill(pid)
 			if job.error == OK:
@@ -82,7 +95,7 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 	if not still_running:
 		_active_processes.erase(pid)
 	else:
-		_reap_late_exit(pid, tree)
+		job.unconfirmed = true
 	# A quick child can exit between two frames with several pipe slices unread.
 	while true:
 		var before := stdout.size() + stderr.size()
@@ -131,15 +144,7 @@ func _begin_stop(pid: int, job: Dictionary) -> void:
 		return
 	job.stopping = true
 	if OS.get_name() != "Windows":
-		# Godot starts execute_with_pipe children in their own Unix session.
-		# Signal that group asynchronously. OS.kill waits for the PID on Unix.
-		var signal_args := PackedStringArray(["-KILL"])
-		if OS.get_name() != "macOS":
-			signal_args.append("--")
-		signal_args.append("-%d" % pid)
-		job.terminator = OS.create_process("/bin/kill", signal_args)
-		if job.terminator <= 0:
-			job.error = FAILED
+		job.terminator = _signal_unix_group(pid)
 		return
 	if job.tree:
 		var system_dir := OS.get_environment("SystemRoot").path_join("System32")
@@ -152,10 +157,19 @@ func _begin_stop(pid: int, job: Dictionary) -> void:
 		job.error = error
 
 
-func _reap_late_exit(pid: int, tree: SceneTree) -> void:
-	while OS.is_process_running(pid):
-		await tree.process_frame
-	_active_processes.erase(pid)
+func _signal_unix_group(pid: int) -> int:
+	# execute_with_pipe creates a separate Unix session. Signal that group
+	# without OS.kill, which synchronously waits for the child on Unix.
+	var args := PackedStringArray(["-KILL"])
+	if OS.get_name() != "macOS":
+		args.append("--")
+	args.append("-%d" % pid)
+	for path in ["/bin/kill", "/usr/bin/kill", "kill"]:
+		if path == "kill" or FileAccess.file_exists(path):
+			var helper := OS.create_process(path, args)
+			if helper > 0:
+				return helper
+	return -1
 
 
 func _decode_output(data: PackedByteArray) -> String:

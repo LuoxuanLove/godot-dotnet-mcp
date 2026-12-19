@@ -100,6 +100,10 @@ func _on_session_started(session_id: int) -> void:
 
 
 func _on_session_stopped(session_id: int) -> void:
+	if Engine.is_editor_hint() and Engine.has_singleton("EditorInterface"):
+		var editor := Engine.get_singleton("EditorInterface")
+		if editor.has_meta(&"_godot_dotnet_mcp_marker_owner"):
+			editor.remove_meta(&"_godot_dotnet_mcp_marker_owner")
 	var session: EditorDebuggerSession = _resolve_session(session_id)
 	_record_session_state(session_id, session, "stopped", {})
 	_record_runtime_session_event(session_id, "session_stopped")
