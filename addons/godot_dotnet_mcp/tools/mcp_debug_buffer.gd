@@ -134,7 +134,7 @@ static func _has_free_delimiter(line: String, quote: String) -> bool:
 		var closing := _closing_quote(line, quote, opening + 1)
 		if closing < 0:
 			# At EOF this may be the only closing delimiter of a previous value.
-			return marker == null or opening == line.length() - 1
+			return marker == null or opening == line.strip_edges(false, true).length() - 1
 		cursor = closing + 1
 	return _closing_quote(line, quote, cursor) >= 0
 

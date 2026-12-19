@@ -147,7 +147,7 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var trailing := buffer.editor_lines("private_key=\"unfinished\nERROR: {\"message\":\"Missing node\"}\nBuild completed")
 	if not trailing.has("Build completed") or not JSON.stringify(trailing).contains("Missing node"):
 		return _failure("An independent error must release an unterminated credential before the next status.")
-	for ending in ["end token=\"", "Invalid end token=\""]:
+	for ending in ["end token=\"", "Invalid end token=\"", "Invalid end token=\"  ", "Invalid end token=\"\r\n"]:
 		var sensitive := buffer.editor_lines("password=\"first\nInvalid private-tail\n" + ending)
 		if JSON.stringify(sensitive).contains("private-tail"):
 			return _failure("Ambiguous terminal delimiters must preserve masking.")
