@@ -577,12 +577,16 @@ func _write_validated_text(path: String, content: String, validation: Dictionary
 
 	if not _filesystem_path_utils.matches_text_snapshot(path, validation):
 		return _error(tr("File changed before writing: %s") % path)
-	var file = FileAccess.open(path, FileAccess.WRITE)
+	var file := FileAccess.open(path, FileAccess.WRITE)
 	if not file:
-		return _error("Cannot write file: %s" % path)
+		return _error(tr("Cannot write file: %s") % path)
 
-	file.store_string(content)
+	var stored := _store_text(file, content)
+	file.flush()
+	var write_error := file.get_error()
 	file.close()
+	if not stored or write_error != OK:
+		return _error(tr("Cannot write file: %s") % path)
 
 	# Refresh filesystem
 	var fs = _get_filesystem()
@@ -592,10 +596,10 @@ func _write_validated_text(path: String, content: String, validation: Dictionary
 	return _success({
 		"path": path,
 		"size": content.length()
-	}, "File written")
+	}, tr("File written"))
 
 
-func _store_append(file: FileAccess, content: String) -> bool:
+func _store_text(file: FileAccess, content: String) -> bool:
 	return file.store_string(content)
 
 
@@ -623,7 +627,7 @@ func _append_file(path: String, content: String) -> Dictionary:
 	if file == null:
 		return _error(tr("Cannot append to file: %s") % path)
 	file.seek_end()
-	var stored := _store_append(file, content)
+	var stored := _store_text(file, content)
 	file.flush()
 	var write_error := file.get_error()
 	file.close()
@@ -1061,11 +1065,11 @@ func _find_and_replace(find: String, replace: String, path: String, filter: Stri
 				"partial_write": not modified_files.is_empty(),
 				"modified_files": modified_files
 			})
-		write_file.store_string(str(pending_write.get("content", "")))
+		var stored := _store_text(write_file, str(pending_write.get("content", "")))
 		write_file.flush()
 		var write_error := write_file.get_error()
 		write_file.close()
-		if write_error != OK:
+		if not stored or write_error != OK:
 			return _error("Failed to write replacement content: %s" % file_path, {
 				"path": file_path,
 				"error_code": write_error,

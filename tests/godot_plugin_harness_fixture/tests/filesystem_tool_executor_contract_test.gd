@@ -12,7 +12,7 @@ class ConcurrentEditProbe:
 	var second_path := ""
 	var edit_second := false
 
-	func _store_append(_file: FileAccess, _content: String) -> bool:
+	func _store_text(_file: FileAccess, _content: String) -> bool:
 		return false
 
 	func _guard_protected_plugin_write(path: String) -> Dictionary:
@@ -351,6 +351,9 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var failed_store: Dictionary = ConcurrentEditProbe.new().execute("file_write", {"action": "append", "path": append_path, "content": "!"})
 	if failed_store.get("success", true) or FileAccess.get_file_as_string(append_path) != "猫猫":
 		return _failure("A failed store must not report success after flushing.")
+	var failed_create: Dictionary = ConcurrentEditProbe.new().execute("file_write", {"action": "append", "path": TEMP_ROOT.path_join("failed-create.txt"), "content": "!"})
+	if failed_create.get("success", true):
+		return _failure("A failed store during append creation must report failure.")
 
 	return {
 		"name": "filesystem_tool_executor_contracts",
