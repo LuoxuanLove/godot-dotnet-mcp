@@ -53,6 +53,10 @@ function Write-GuardrailFixture {
     Copy-Item -LiteralPath $releaseChangelogTestPath -Destination (Join-Path $RepositoryRoot "scripts\test_release_changelog_section.ps1")
     Copy-Item -LiteralPath $roslynRuntimeServicePath -Destination (Join-Path $RepositoryRoot "addons\godot_dotnet_mcp\plugin\runtime\plugin_roslyn_service.gd")
     Copy-Item -LiteralPath $dotnetBridgeProgramPath -Destination (Join-Path $RepositoryRoot "addons\godot_dotnet_mcp\.dotnet_bridge\Program.cs")
+    foreach ($helper in @("SafeXmlDocumentLoader.cs", "CsprojReader.cs", "CsprojWriteTool.cs")) {
+        $relativePath = "addons\godot_dotnet_mcp\.dotnet_bridge\$helper"
+        Copy-Item -LiteralPath (Join-Path $scriptRoot $relativePath) -Destination (Join-Path $RepositoryRoot $relativePath)
+    }
     Copy-Item -LiteralPath $dotnetBridgeRuntimeCliTestPath -Destination (Join-Path $RepositoryRoot "scripts\test_dotnet_bridge_runtime_cli.ps1")
     Set-Content -LiteralPath (Join-Path $RepositoryRoot "README.md") -Value $RootReadmeText -Encoding UTF8
     Set-Content -LiteralPath (Join-Path $RepositoryRoot "addons\godot_dotnet_mcp\README.md") -Value $AddonReadmeText -Encoding UTF8
@@ -104,6 +108,7 @@ MCP 2025-06-18 is the default target baseline.
 name: pr-policy
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   merge_group:
 jobs:
   pr-target-dev:
@@ -120,7 +125,11 @@ jobs:
     Write-Utf8NoBom -Path (Join-Path $RepositoryRoot ".github\workflows\version-policy.yml") -Text @'
 name: version-policy
 on:
-  pull_request_target:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_run:
+    workflows: [pr-policy]
+    types: [completed]
   merge_group:
 '@
     Write-Utf8NoBom -Path (Join-Path $RepositoryRoot ".github\workflows\publish-plugin.yml") -Text @'
@@ -156,7 +165,8 @@ function Invoke-GuardrailScenario {
         [string]$AddonReadmeText,
         [bool]$ShouldPass,
         [switch]$MissingTrackerFact,
-        [switch]$ContradictoryLegacyFacts
+        [switch]$ContradictoryLegacyFacts,
+        [string]$PolicyMutation = ""
     )
 
     $repo = Join-Path ([System.IO.Path]::GetTempPath()) ("godot-dotnet-mcp-refactor-guardrails-" + [System.Guid]::NewGuid().ToString("N"))
@@ -164,6 +174,28 @@ function Invoke-GuardrailScenario {
     New-Item -ItemType Directory -Path $repo | Out-Null
     try {
         Write-GuardrailFixture -RepositoryRoot $repo -RootReadmeText $RootReadmeText -AddonReadmeText $AddonReadmeText -MissingTrackerFact:$MissingTrackerFact -ContradictoryLegacyFacts:$ContradictoryLegacyFacts
+        if ($PolicyMutation) {
+            $policy = Join-Path $repo ".github/workflows/version-policy.yml"
+            if ($PolicyMutation.StartsWith("upstream-")) {
+                $policy = Join-Path $repo ".github/workflows/pr-policy.yml"
+            }
+            $text = Get-Content -LiteralPath $policy -Raw -Encoding UTF8
+            switch ($PolicyMutation) {
+                "commented" { $text = $text.Replace("  pull_request:", "  # pull_request:") }
+                "closed" { $text = $text.Replace("[opened, synchronize, reopened, edited, ready_for_review]", "[closed]") }
+                "missing-trusted" { $text = $text.Replace("  workflow_run:", "  # workflow_run:") }
+                "filtered" { $text = $text.Replace("  pull_request:", "  pull_request:`n    paths: [docs/**]") }
+                "run-filtered" { $text = $text.Replace("types: [completed]", "types: [completed]`n    branches: [dev]") }
+                "run-ignored" { $text = $text.Replace("types: [completed]", "types: [completed]`n    branches-ignore: [dev]") }
+                "run-filter-eof" {
+                    $text = $text.Replace("`r`n", "`n").Replace("  merge_group:", "").Replace("on:`n", "on:`n  merge_group:`n")
+                    $text = $text.TrimEnd() + "`n    branches: [dev]"
+                }
+                "upstream-rename" { $text = $text.Replace("name: pr-policy", "name: other") }
+                "upstream-event" { $text = $text.Replace("  pull_request:", "  push:") }
+            }
+            Write-Utf8NoBom -Path $policy -Text $text
+        }
         $passed = $true
         $failureMessage = ""
         try {
@@ -205,6 +237,9 @@ Use Godot Asset Library installation or prepared installable addon contents.
 "@
 
 Invoke-GuardrailScenario -Name "release-facing README install paths" -RootReadmeText $cleanRootReadme -AddonReadmeText $cleanAddonReadme -ShouldPass $true
+foreach ($mutation in @("commented", "closed", "missing-trusted", "filtered", "run-filtered", "run-ignored", "run-filter-eof", "upstream-rename", "upstream-event")) {
+    Invoke-GuardrailScenario -Name "version policy trigger $mutation" -RootReadmeText $cleanRootReadme -AddonReadmeText $cleanAddonReadme -ShouldPass $false -PolicyMutation $mutation
+}
 Invoke-GuardrailScenario -Name "missing v2.0 tracker MCP fact" -RootReadmeText $cleanRootReadme -AddonReadmeText $cleanAddonReadme -ShouldPass $false -MissingTrackerFact
 Invoke-GuardrailScenario -Name "contradictory legacy MCP target facts" -RootReadmeText $cleanRootReadme -AddonReadmeText $cleanAddonReadme -ShouldPass $false -ContradictoryLegacyFacts
 
