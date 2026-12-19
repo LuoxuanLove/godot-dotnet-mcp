@@ -1372,6 +1372,8 @@ func _run_update_sync_mirror_contract() -> Dictionary:
 		_remove_tree(external_root)
 		return _failure("plugin.gd update sync mirror contract could not create fixture archive: %s" % archive_error)
 	var linked_write_result := _run_update_sync_linked_write_guard_contract(archive_path)
+	if linked_write_result.get("success", false):
+		linked_write_result = _run_update_linked_parent_contract(archive_path)
 	if not bool(linked_write_result.get("success", false)):
 		probe.free()
 		_remove_tree(root)
@@ -1540,6 +1542,30 @@ func _run_update_sync_stale_cleanup_link_guard_contract() -> Dictionary:
 	return {"success": true}
 
 
+func _run_update_linked_parent_contract(archive_path: String) -> Dictionary:
+	var fixture := "res://tests_tmp/mirror_parent_%d" % Time.get_ticks_usec()
+	var target := fixture.path_join("target")
+	var link := fixture.path_join("project/addons")
+	var sentinel := target.path_join("godot_dotnet_mcp/tools/node_tools.gd")
+	_write_text(sentinel, "untouched")
+	if not _create_directory_link(link, target, false):
+		_remove_tree(fixture)
+		return {"success": true, "skipped": "No directory link support"}
+	if not _is_link_path(link):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(link))
+		return _failure("The operating system created the link but the directory API missed it.")
+	var probe := MirrorSyncProbePlugin.new()
+	probe.addon_root = link.path_join("godot_dotnet_mcp")
+	var sync: Dictionary = probe._sync_update_archive_to_addon(archive_path)
+	var cleanup: Dictionary = probe._cleanup_stale_update_sync_addon_files()
+	var intact := FileAccess.get_file_as_string(sentinel) == "untouched" and not FileAccess.file_exists(target.path_join("godot_dotnet_mcp/plugin.cfg"))
+	probe.free()
+	_remove_tree(fixture)
+	if sync.get("success", false) or cleanup.get("success", false) or not intact:
+		return _failure("Sync and stale cleanup must reject an addon below a linked parent.")
+	return {"success": true}
+
+
 func _run_update_sync_linked_write_guard_contract(archive_path: String) -> Dictionary:
 	var probe := MirrorSyncProbePlugin.new()
 	probe.addon_root = "res://tests_tmp/plugin_update_linked_write_contract/addons/godot_dotnet_mcp"
@@ -1654,7 +1680,7 @@ func _write_text(path: String, content: String) -> void:
 		file.close()
 
 
-func _create_directory_link(link_path: String, target_path: String) -> bool:
+func _create_directory_link(link_path: String, target_path: String, verify: bool = true) -> bool:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(link_path.get_base_dir()))
 	var absolute_link := ProjectSettings.globalize_path(link_path)
 	var absolute_target := ProjectSettings.globalize_path(target_path)
@@ -1669,7 +1695,7 @@ func _create_directory_link(link_path: String, target_path: String) -> bool:
 		exit_code = OS.execute("ln", ["-s", absolute_target, absolute_link], output, true)
 	if exit_code != 0:
 		return false
-	if _is_link_path(link_path):
+	if not verify or _is_link_path(link_path):
 		return true
 	DirAccess.remove_absolute(absolute_link)
 	return false
