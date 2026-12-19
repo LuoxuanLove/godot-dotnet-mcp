@@ -11,6 +11,16 @@ class MirrorProbe:
 	var truncate := true
 	var lock_temp := false
 	var fail_publish := false
+	var capacity := -1
+
+	func _replace_verified(path: String, content: PackedByteArray, snapshot: Dictionary) -> Dictionary:
+		if capacity >= 0 and content.size() > capacity:
+			return {"success": false, "error": "Simulated full disk"}
+		var prior_size: int = snapshot.content.size()
+		var result := super._replace_verified(path, content, snapshot)
+		if capacity >= 0 and result.success:
+			capacity += prior_size - content.size()
+		return result
 
 	func _move_to_empty(source: String, destination: String) -> Error:
 		if fail_publish and source.ends_with(".tmp"):
@@ -78,12 +88,26 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	probe.fail_publish = false
 	probe.truncate = true
 	probe.lock_temp = true
+	snapshot[short_file]["cleanup_error"] = "preserved.bak"
 	var blocked := probe._replace_verified(short_file, "new".to_utf8_buffer(), snapshot[short_file])
 	var recovery := probe._sync_error_after_rollback("blocked cleanup", snapshot)
-	if blocked.success or not recovery.dirty or recovery.recovered or not str(recovery.rollback_error).contains(".tmp"):
+	if blocked.success or not recovery.dirty or recovery.recovered or not str(recovery.rollback_error).contains(".tmp") or not str(recovery.rollback_error).contains("preserved.bak"):
 		return _failure("Failed temporary cleanup must report a dirty recovery.", recovery)
 	probe.truncate = false
 	probe.lock_temp = false
+	_remove_tree(root)
+	var journal := {}
+	for name in ["a", "b"]:
+		var path := root.path_join(name)
+		var old := "a".repeat(10) if name == "a" else "b"
+		var updated := "x" if name == "a" else "y".repeat(16)
+		_write_text(path, updated)
+		journal[path] = {"existed": true, "content": old.to_utf8_buffer(), "written": updated.to_utf8_buffer()}
+	probe.capacity = 4
+	var restored := probe._rollback_written_files(journal)
+	if not restored.success or FileAccess.get_file_as_string(root.path_join("a")) != "a".repeat(10) or FileAccess.get_file_as_string(root.path_join("b")) != "b":
+		return _failure("Rollback must reclaim replacement space before staging a larger original.", restored)
+	probe.capacity = -1
 	_remove_tree(root)
 	_write_text(short_file, "original")
 	probe.change_after_backup = true

@@ -170,7 +170,8 @@ func _remove_sidecar(path: String) -> Error:
 
 func _discard_sidecar(path: String, snapshot: Dictionary) -> void:
 	if not _valid_project_path(path) or _remove_sidecar(path) != OK:
-		snapshot["cleanup_error"] = tr("Could not remove update sidecar: %s") % path
+		var message := tr("Could not remove update sidecar: %s") % path
+		snapshot["cleanup_error"] = (str(snapshot.get("cleanup_error", "")) + " " + message).strip_edges()
 
 
 func _move_to_empty(source: String, destination: String) -> Error:
@@ -449,6 +450,8 @@ func _rollback_written_files(rollback_state: Dictionary) -> Dictionary:
 			originals.append(path)
 		else:
 			created.append(path)
+	# Unwind replacements in reverse order so each stage has its original space budget.
+	originals.reverse()
 	for target_path in created + originals:
 		var state: Dictionary = rollback_state.get(target_path, {})
 		var existed := bool(state.get("existed", false))
