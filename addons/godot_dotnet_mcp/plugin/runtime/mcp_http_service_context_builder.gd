@@ -235,7 +235,8 @@ func build_json_rpc_request_context(server, json_rpc_router, http_response_servi
 func build_resources_service_context(tool_loader_supervisor, http_response_service, tool_activity_registry = null):
 	var context = MCPResourcesServiceContextScript.new()
 	context.get_tool_loader = func():
-		tool_loader_supervisor.ensure_initialized()
+		if not tool_loader_supervisor.get_light_status().get("initialized", false):
+			tool_loader_supervisor.ensure_initialized()
 		return tool_loader_supervisor.get_tool_loader()
 	context.get_tool_loader_status = Callable(tool_loader_supervisor, "get_status")
 	context.get_tool_activity_registry = func(): return tool_activity_registry

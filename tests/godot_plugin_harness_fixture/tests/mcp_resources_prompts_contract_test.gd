@@ -93,17 +93,19 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	output.name = "Output"
 	var label := RichTextLabel.new()
 	label.text = "Contract output\nWARNING: diagnostic fixture\n{\"password\":\"sample,private-tail & more\"}"
+	label.text += "\nprivate_key=\"sample\nprivate-tail\"\nOther message"
+	label.text += "\nWARNING: " + JSON.stringify({"message": JSON.stringify({"api_key": "private-tail"})})
 	output.add_child(label)
 	_tree.root.add_child(output)
 	var first_read := await _read_json_resource(EDITOR_LOG_OUTPUT_URI, 901)
 	var error_read := await _read_json_resource(EDITOR_LOG_ERRORS_URI, 902)
 	output.free()
 	var lines: Array = first_read.get("payload", {}).get("lines", [])
-	if JSON.stringify(lines).contains("private-tail"):
+	if JSON.stringify([lines, error_read]).contains("private-tail") or not lines.has("Other message"):
 		return _failure("Quoted credentials must be masked through their closing quote.")
 	if not first_read.get("payload", {}).get("available", false) or not lines.has("Contract output"):
 		return _failure("A first log resource read must initialize the loader and return Output lines.")
-	if error_read.get("payload", {}).get("error_count", 0) != 1:
+	if error_read.get("payload", {}).get("error_count", 0) != 2:
 		return _failure("The errors resource must execute get_errors with warnings enabled.")
 
 	var initialize_response: Dictionary = await _json_rpc("initialize", {}, 1)

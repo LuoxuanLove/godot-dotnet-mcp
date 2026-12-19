@@ -571,6 +571,13 @@ func _is_sensitive_key(key: String) -> bool:
 
 
 func _redact_sensitive_text(text: String) -> String:
+	# Escaped JSON can nest credentials in a quoted diagnostic field.
+	# Withhold that line rather than returning fragments of the inner value.
+	if text.contains("\\\""):
+		var lower := text.to_lower()
+		for key in SENSITIVE_TEXT_KEYS:
+			if lower.contains(str(key).to_lower()):
+				return REDACTED_VALUE
 	var redacted := _redact_url_credentials(text)
 	redacted = _redact_after_marker(redacted, "bearer ", true)
 	for key in SENSITIVE_TEXT_KEYS:
