@@ -348,7 +348,7 @@ func _build_client_session_snapshot(state: Dictionary, active: bool) -> Dictiona
 		"last_request_at_unix": int(state.get("last_request_at_unix", 0)),
 		"last_json_rpc_method": str(state.get("last_json_rpc_method", "")),
 		"transport_mode": str(state.get("transport_mode", "http")),
-		"sse_session_id": str(state.get("sse_session_id", "")),
+		"sse_session_present": not str(state.get("sse_session_id", "")).is_empty(),
 		"sse_next_event_index": int(state.get("sse_next_event_index", 0)),
 		"sse_last_heartbeat_at_unix": int(state.get("sse_last_heartbeat_at_unix", 0)),
 		"client_summary": {},

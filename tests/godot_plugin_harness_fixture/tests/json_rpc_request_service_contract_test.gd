@@ -237,14 +237,8 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("The routed build scope must be cancelled before the tool completes.")
 	if callbacks.scopes.size() != 2 or callbacks.scopes[0].expired():
 		return _failure("A different session must retain its own request with the same ID.")
-	if not cancellation_log.begins_with("Request cancelled by client: ") or cancellation_log.find("(pending)") == -1:
-		return _failure("JSON-RPC request service should log sanitized cancellation context.")
-	if cancellation_log.find("String:contract request") == -1 or cancellation_log.find("contract reason%s" % "S".repeat(20)) == -1:
-		return _failure("JSON-RPC request service should include sanitized cancellation id and reason context.")
-	if cancellation_log.find("\n") != -1 or cancellation_log.find("\r") != -1:
-		return _failure("JSON-RPC request service should strip newlines from cancellation logs.")
-	if cancellation_log.length() > 320 or cancellation_log.find("S".repeat(160)) != -1 or cancellation_log.find("I".repeat(160)) != -1:
-		return _failure("JSON-RPC request service should truncate client-supplied cancellation fields before logging.")
+	if cancellation_log != "Request cancelled by client (pending)":
+		return _failure("Cancellation logs must omit client request identifiers and reasons.")
 	callbacks.release_delayed_route = true
 	wait_frames = 0
 	while not bool(delayed_state.get("done", false)) and wait_frames < 30:

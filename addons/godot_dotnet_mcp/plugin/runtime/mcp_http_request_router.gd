@@ -20,6 +20,7 @@ var _sse_event_queue = null
 var _owns_sse_event_queue := false
 var _allowed_cors_origins: Array[String] = []
 var _allowed_hosts: Array[String] = []
+static var _authority_pattern := RegEx.create_from_string("^(?:\\[([a-f0-9:.]+)\\]|([a-z0-9._-]+))(?::0*([0-9]{1,5}))?$")
 var _trust_proxy_headers := false
 
 
@@ -381,7 +382,9 @@ func _build_mcp_sse_stream_response(headers: Dictionary) -> Dictionary:
 		events = [event]
 	var response_events := events.duplicate()
 	if last_event_id.is_empty():
-		response_events.push_front(_build_sse_endpoint_event(headers))
+		var endpoint := _build_sse_endpoint_event(headers)
+		if not endpoint.is_empty():
+			response_events.push_front(endpoint)
 	var prefix := MCPHttpSseEventQueueScript.format_prefix(response_events)
 	var next_event_index := _sse_event_count(session_id)
 	var replay_end := next_event_index
@@ -476,11 +479,14 @@ func _append_sse_event(session_id: String, payload: Variant, id_prefix: String, 
 
 
 func _build_sse_endpoint_event(headers: Dictionary) -> Dictionary:
+	var url := _build_mcp_absolute_url(headers)
+	if url.is_empty():
+		return {}
 	return {
 		"id": "streamable-http-endpoint-%s" % str(Time.get_ticks_usec()),
 		"event": "endpoint",
 		"retry": MCPHttpSseEventQueueScript.SSE_RETRY_MS,
-		"data": _build_mcp_absolute_url(headers)
+		"data": url
 	}
 
 
@@ -488,11 +494,35 @@ func _build_mcp_absolute_url(headers: Dictionary) -> String:
 	var host := str(headers.get("host", "")).strip_edges()
 	if host.is_empty():
 		host = "127.0.0.1:3000"
+	if not _is_host_allowed(host):
+		return ""
 	var scheme := "http"
 	var forwarded_proto := str(headers.get("x-forwarded-proto", "")).strip_edges().to_lower()
 	if _trust_proxy_headers and (forwarded_proto == "http" or forwarded_proto == "https"):
 		scheme = forwarded_proto
+	var name := _normalize_host_name(host)
+	if scheme != "https" and not _is_loopback_name(name):
+		return ""
 	return "%s://%s/mcp" % [scheme, host]
+
+
+func _is_loopback_name(name: String) -> bool:
+	if name == "localhost":
+		return true
+	if not name.is_valid_ip_address():
+		return false
+	if not name.contains(":"):
+		return name.begins_with("127.")
+	var groups := name.split(":", false)
+	if groups.is_empty() or groups[-1].lstrip("0") != "1":
+		return false
+	# Compression only represents zero groups. A trailing :: places those after the one.
+	if name.ends_with(":"):
+		return false
+	for index in range(groups.size() - 1):
+		if not groups[index].lstrip("0").is_empty():
+			return false
+	return true
 
 
 func _build_one_shot_sse_event(json_rpc_response: Dictionary) -> Dictionary:
@@ -767,7 +797,8 @@ func _is_origin_allowed(origin: String) -> bool:
 
 
 func _is_host_allowed(host_header: String) -> bool:
-	if host_header.strip_edges().is_empty():
+	var authority := host_header.strip_edges()
+	if authority.is_empty() or (authority.count(":") > 1 and not authority.begins_with("[")):
 		return false
 	var hostname := _normalize_host_name(host_header)
 	if hostname.is_empty():
@@ -781,15 +812,19 @@ func _normalize_host_name(host_value: String) -> String:
 	var normalized_host := host_value.strip_edges().to_lower()
 	if normalized_host.is_empty():
 		return ""
-	if normalized_host.begins_with("["):
-		var closing_bracket := normalized_host.find("]")
-		if closing_bracket == -1:
-			return ""
-		return normalized_host.substr(1, closing_bracket - 1)
-	var colon_pos := normalized_host.rfind(":")
-	if colon_pos > -1 and normalized_host.count(":") == 1:
-		return normalized_host.substr(0, colon_pos)
-	return normalized_host
+	# Configuration entries may contain bare IPv6. HTTP authorities require brackets.
+	if normalized_host.count(":") > 1 and normalized_host.is_valid_ip_address():
+		return normalized_host
+	var parsed := _authority_pattern.search(normalized_host)
+	if parsed == null:
+		return ""
+	var port := parsed.get_string(3)
+	if not port.is_empty() and (port.to_int() < 1 or port.to_int() > 65535):
+		return ""
+	var ipv6 := parsed.get_string(1)
+	if not ipv6.is_empty():
+		return ipv6 if ipv6.contains(":") and ipv6.is_valid_ip_address() else ""
+	return parsed.get_string(2)
 
 
 func _normalize_headers(headers: Dictionary) -> Dictionary:

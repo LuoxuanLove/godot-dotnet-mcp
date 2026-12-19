@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Editor automation now returns a timeout to the caller while keeping conflicting actions blocked until the original operation finishes.
 - Bounded HTTP connection admission, receive slices, header and chunk sizes, and request draining across frames. Idle incomplete requests are parsed again only after new bytes arrive.
 - Restored automatic version checks on pull requests using the read-only pull request workflow.
+- HTTP discovery validates the entire Host header and advertises HTTPS only behind a trusted proxy reporting HTTPS. Diagnostics hide SSE session IDs and cancellation details.
 - Reduced editor stalls during tool calls by looking up the requested name directly for schema, visibility and routing checks.
 - Large debugger requests and language-server documents now use partial socket transfers with deadlines. Concurrent actions on one debugger session report a busy state.
 - Control enumeration and inspection now read viewport texture dimensions without downloading pixels, avoiding repeated GPU readbacks and empty-texture errors during editor automation.

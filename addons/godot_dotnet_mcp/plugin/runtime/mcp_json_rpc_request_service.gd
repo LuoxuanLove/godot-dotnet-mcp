@@ -75,13 +75,7 @@ func handle_request_async(body: String, session_id: String = "") -> Dictionary:
 		_mark_cancelled_request(notification_params, session_id)
 		return {"status": 202, "_no_body": true}
 
-	_log_message(
-		"Method: %s, ID: %s" % [
-			_sanitize_client_log_field(method),
-			_sanitize_client_log_field(id)
-		],
-		"debug"
-	)
+	_log_message("Method: %s" % _sanitize_client_log_field(method), "debug")
 	if _emit_request_received.is_valid():
 		_emit_request_received.call(method, params)
 
@@ -142,17 +136,12 @@ func _mark_cancelled_request(params: Dictionary, session_id: String) -> void:
 		_log_message("Cancellation notification ignored invalid requestId.", "debug")
 		return
 	var id_key := JSON.stringify([session_id, _request_id_key(id)])
-	var id_log_key := _sanitize_client_log_field(_request_id_key(id))
-	var reason := _sanitize_client_log_field(params.get("reason", ""))
 	var status := "pending" if _pending_request_ids.has(id_key) else "not_pending"
 	if status == "pending":
 		var scope = _pending_request_ids[id_key]
 		if scope is ProcessRunner.Request:
 			scope.cancelled = true
-	if reason.is_empty():
-		_log_message("Request cancelled by client: %s (%s)" % [id_log_key, status], "debug")
-	else:
-		_log_message("Request cancelled by client: %s (%s): %s" % [id_log_key, status, reason], "debug")
+	_log_message("Request cancelled by client (%s)" % status, "debug")
 
 
 func _sanitize_client_log_field(value) -> String:
