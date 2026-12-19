@@ -1,0 +1,23 @@
+scripts/test_refactor_guardrails.ps1
+  s_8f17038b33b01e::t_b7fdd35858ced4 188-189,236
+.github/workflows/version-policy.yml
+  s_8f17038b33b01e::t_b7fdd35858ced4 82-83,86-90,98,103,105
+scripts/validate_refactor_guardrails.ps1
+  s_8f17038b33b01e::t_b7fdd35858ced4 269-274
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d1a1875ac4d6e525a348e7b1d44f497ec55c1a9f",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
