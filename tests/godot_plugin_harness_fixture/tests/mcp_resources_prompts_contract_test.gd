@@ -144,6 +144,13 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var recovered := buffer.editor_lines("private_key=\"unfinished\nWARNING: next record\nERROR: {\"message\":\"Missing node\"}")
 	if recovered.size() != 3 or not recovered.has("WARNING: next record") or not recovered[2].contains("Missing node"):
 		return _failure("A separate JSON diagnostic cannot close a truncated credential.")
+	var trailing := buffer.editor_lines("private_key=\"unfinished\nERROR: {\"message\":\"Missing node\"}\nBuild completed")
+	if not trailing.has("Build completed") or not JSON.stringify(trailing).contains("Missing node"):
+		return _failure("An independent error must release an unterminated credential before the next status.")
+	for ending in ["end token=\"", "Invalid end token=\""]:
+		var sensitive := buffer.editor_lines("password=\"first\nInvalid private-tail\n" + ending)
+		if JSON.stringify(sensitive).contains("private-tail"):
+			return _failure("Ambiguous terminal delimiters must preserve masking.")
 	if not rendered.contains("Embedded failure") or not JSON.stringify(error_read).contains("Embedded failure"):
 		return _failure("Structured errors inside a quoted span should survive redaction.")
 	if error_read.get("payload", {}).get("error_count", 0) != 20:
