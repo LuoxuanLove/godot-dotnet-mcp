@@ -132,6 +132,11 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		var full_name := str(advertised.name)
 		if _loader.get_exposed_tool_definition(full_name) != advertised:
 			return _failure("Single-tool lookup diverged from the advertised definition for %s." % full_name)
+		var isolated: Dictionary = _loader.get_exposed_tool_definition(full_name)
+		isolated.get("inputSchema", {}).clear()
+		isolated.clear()
+		if _loader.get_exposed_tool_definition(full_name) != advertised:
+			return _failure("Named lookups must own their nested schemas.")
 	if not _loader.get_exposed_tool_definition("system_missing_tool").is_empty():
 		return _failure("An unknown tool must not match a partial category or name.")
 	if exposed_tools.is_empty():
@@ -146,6 +151,8 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		if not tools_by_category.has(required_internal_category) or (tools_by_category[required_internal_category] as Array).is_empty():
 			return _failure("Tool loader should keep strongest internal category available: %s" % required_internal_category)
 	tool_access_provider.hidden_categories = {"debug": true}
+	if not _loader.get_visible_definitions_for_name("debug_dotnet").is_empty():
+		return _failure("A hidden category must disappear immediately from named lookup.")
 	var hidden_tools_by_category: Dictionary = _loader.get_tools_by_category()
 	if hidden_tools_by_category.has("debug"):
 		return _failure("Tool loader access service should hide categories denied by the tool access provider.")
