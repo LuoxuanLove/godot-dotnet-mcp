@@ -1,0 +1,60 @@
+addons/godot_dotnet_mcp/plugin/runtime/mcp_resources_service.gd
+  s_8f17038b33b01e::t_bdda4c2ae05cc1 374-376,384
+  s_8f17038b33b01e::t_10e35e14fae608 371,378,382-383,400,407,417,538,544-545,549,554
+docs/en/CHANGELOG.md
+  s_8f17038b33b01e::t_10e35e14fae608 26
+docs/zh-CN/变更日志.md
+  s_8f17038b33b01e::t_10e35e14fae608 27
+addons/godot_dotnet_mcp/localization/locale_zh_cn.gd
+  s_8f17038b33b01e::t_b39f3cd14d4b5e 1147-1149
+addons/godot_dotnet_mcp/localization/locale_zh_tw.gd
+  s_8f17038b33b01e::t_b39f3cd14d4b5e 939-941
+tests/godot_plugin_harness_fixture/tests/http_server_contract_test.gd
+  s_8f17038b33b01e::t_31f8d42be1d475 31-32
+addons/godot_dotnet_mcp/plugin/presenters/dock_mcp_catalog_preview_service.gd
+  s_8f17038b33b01e::t_31f8d42be1d475 232,245-250
+  s_8f17038b33b01e::t_5c7e6422ca3576 251-252
+addons/godot_dotnet_mcp/localization/locale_en.gd
+  s_8f17038b33b01e::t_b39f3cd14d4b5e 1147-1149
+addons/godot_dotnet_mcp/localization/locale_pt.gd
+  s_8f17038b33b01e::t_b39f3cd14d4b5e 718-720
+addons/godot_dotnet_mcp/localization/locale_fr.gd
+  s_8f17038b33b01e::t_b39f3cd14d4b5e 718-720
+addons/godot_dotnet_mcp/localization/locale_es.gd
+  s_8f17038b33b01e::t_b39f3cd14d4b5e 718-720
+addons/godot_dotnet_mcp/plugin/runtime/mcp_http_service_context_builder.gd
+  s_8f17038b33b01e::t_bdda4c2ae05cc1 237-239
+addons/godot_dotnet_mcp/plugin/runtime/mcp_http_server.gd
+  s_8f17038b33b01e::t_31f8d42be1d475 237-244,390-392
+docs/ko/변경-로그.md
+  s_8f17038b33b01e::t_10e35e14fae608 26
+addons/godot_dotnet_mcp/localization/locale_ja.gd
+  s_8f17038b33b01e::t_b39f3cd14d4b5e 719-721
+addons/godot_dotnet_mcp/localization/locale_de.gd
+  s_8f17038b33b01e::t_b39f3cd14d4b5e 718-720
+docs/ja/変更履歴.md
+  s_8f17038b33b01e::t_10e35e14fae608 26
+addons/godot_dotnet_mcp/localization/locale_ru.gd
+  s_8f17038b33b01e::t_b39f3cd14d4b5e 718-720
+addons/godot_dotnet_mcp/localization/locale_ko.gd
+  s_8f17038b33b01e::t_b39f3cd14d4b5e 927-929
+tests/godot_plugin_harness_fixture/tests/mcp_resources_prompts_contract_test.gd
+  s_8f17038b33b01e::t_10e35e14fae608 404-411
+  s_8f17038b33b01e::t_bdda4c2ae05cc1 92-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "094b09bc21dc27bae9cb05b4505f82cfcd8363e8",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
