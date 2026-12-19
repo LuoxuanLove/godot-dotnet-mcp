@@ -23,8 +23,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Text writes, appends, and replacements now check existing files for NUL bytes beyond the first 8 KiB.
-
 - Editor automation now returns a timeout to the caller while keeping conflicting actions blocked until the original operation finishes.
 - Bounded HTTP connection admission, receive slices, header and chunk sizes, and request draining across frames. Idle incomplete requests are parsed again only after new bytes arrive.
 - Restored automatic version checks on pull requests using the read-only pull request workflow.
@@ -32,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Large debugger requests and language-server documents now use partial socket transfers with deadlines. Concurrent actions on one debugger session report a busy state.
 - Control enumeration and inspection now read viewport texture dimensions without downloading pixels, avoiding repeated GPU readbacks and empty-texture errors during editor automation.
 - HTTP and SSE responses now use nonblocking writes. Slow readers can resume in order, and connections with no write progress for 30 seconds are closed.
+- Text writes, appends, and replacements now check existing files for NUL bytes beyond the first 8 KiB.
 - Localized the Home health summary and active incident count, and made the language label recognize hyphenated locale codes.
 - Fixed failed initial domain reloads retaining rejected runtime instances.
 - Removed startup GitHub update-list and comparison requests, made each explicit list refresh cover both stable release/tag and development branch-commit endpoint families, and suppressed repeated unauthenticated retries while a known rate limit remains exhausted.

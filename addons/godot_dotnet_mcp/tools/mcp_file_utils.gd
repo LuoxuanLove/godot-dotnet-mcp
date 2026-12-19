@@ -92,10 +92,10 @@ func validate_text_file_path(path: String, allow_create: bool = false, context: 
 	var ext_error := _validate_text_extension(normalized, context)
 	if not ext_error.is_empty():
 		return ext_error
-	if FileAccess.file_exists(normalized) and not _looks_like_text_file(normalized, allow_create or for_update, validation, for_update):
+	if not FileAccess.file_exists(normalized):
+		return validation if allow_create else _error("File not found: %s" % normalized)
+	if not _looks_like_text_file(normalized, allow_create or for_update, validation, for_update):
 		return _text_file_error("%s must be a text file; binary files are not safe for text operations." % context.capitalize(), normalized)
-	if not allow_create and not FileAccess.file_exists(normalized):
-		return _error("File not found: %s" % normalized)
 	return validation
 
 
@@ -192,8 +192,10 @@ func _looks_like_text_file(path: String, scan_all: bool, validation: Dictionary,
 
 
 func matches_text_snapshot(path: String, validation: Dictionary) -> bool:
-	if not validate_project_path(path, false).get("success", false):
+	var checked := validate_project_path(path, false)
+	if not checked.get("success", false):
 		return false
+	path = str(checked.path)
 	if not validation.has("source_digest"):
 		return not FileAccess.file_exists(path)
 	var digest := FileAccess.get_sha256(path)

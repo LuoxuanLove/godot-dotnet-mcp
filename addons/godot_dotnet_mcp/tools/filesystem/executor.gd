@@ -576,7 +576,7 @@ func _write_validated_text(path: String, content: String, validation: Dictionary
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir_path))
 
 	if not _filesystem_path_utils.matches_text_snapshot(path, validation):
-		return _error("File changed before writing: %s" % path)
+		return _error(tr("File changed before writing: %s") % path)
 	var file = FileAccess.open(path, FileAccess.WRITE)
 	if not file:
 		return _error("Cannot write file: %s" % path)
@@ -1016,11 +1016,17 @@ func _find_and_replace(find: String, replace: String, path: String, filter: Stri
 			})
 			total_replacements += content.count(find)
 
+	# Detect conflicts across the complete batch before committing the first file.
+	for pending in pending_writes:
+		if not _filesystem_path_utils.matches_text_snapshot(pending.path, pending.validation):
+			return _error(tr("File changed before replacement: %s") % pending.path, {
+				"path": pending.path, "partial_write": false, "modified_files": []
+			})
 	var modified_files: Array[String] = []
 	for pending_write in pending_writes:
 		var file_path := str(pending_write.get("path", ""))
 		if not _filesystem_path_utils.matches_text_snapshot(file_path, pending_write.validation):
-			return _error("File changed before replacement: %s" % file_path, {
+			return _error(tr("File changed before replacement: %s") % file_path, {
 				"path": file_path,
 				"partial_write": not modified_files.is_empty(),
 				"modified_files": modified_files
