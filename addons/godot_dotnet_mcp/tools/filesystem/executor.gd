@@ -1069,14 +1069,15 @@ func _find_and_replace(find: String, replace: String, path: String, filter: Stri
 		write_file.flush()
 		var write_error := write_file.get_error()
 		write_file.close()
+		# WRITE already truncated this target, even if the store failed.
+		modified_files.append(file_path)
 		if not stored or write_error != OK:
-			return _error("Failed to write replacement content: %s" % file_path, {
+			return _error(tr("Failed to write replacement content: %s") % file_path, {
 				"path": file_path,
-				"error_code": write_error,
-				"partial_write": not modified_files.is_empty(),
+				"error_code": write_error if write_error != OK else ERR_FILE_CANT_WRITE,
+				"partial_write": true,
 				"modified_files": modified_files
 			})
-		modified_files.append(file_path)
 
 	# Refresh filesystem
 	var fs = _get_filesystem()

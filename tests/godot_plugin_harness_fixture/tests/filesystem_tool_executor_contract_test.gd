@@ -354,6 +354,21 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var failed_create: Dictionary = ConcurrentEditProbe.new().execute("file_write", {"action": "append", "path": TEMP_ROOT.path_join("failed-create.txt"), "content": "!"})
 	if failed_create.get("success", true):
 		return _failure("A failed store during append creation must report failure.")
+	var single := TEMP_ROOT.path_join("single.failed")
+	var original_file := FileAccess.open(single, FileAccess.WRITE)
+	if original_file == null:
+		return _failure("Could not prepare a single replacement fixture.")
+	original_file.store_string("old")
+	original_file.close()
+	var partial: Dictionary = ConcurrentEditProbe.new().execute("search", {
+		"action": "find_and_replace", "find": "old", "replace": "new",
+		"path": TEMP_ROOT, "filter": "*.failed", "recursive": false
+	})
+	var info: Dictionary = partial.get("data", {})
+	if partial.get("success", true) or not info.get("partial_write", false) or info.get("error_code", OK) == OK or info.get("modified_files") != [single]:
+		return _failure("Failed replacement must account for its truncated target.")
+	if not FileAccess.file_exists(single) or not FileAccess.get_file_as_bytes(single).is_empty():
+		return _failure("The simulated failed store must leave the expected empty file.")
 
 	return {
 		"name": "filesystem_tool_executor_contracts",
