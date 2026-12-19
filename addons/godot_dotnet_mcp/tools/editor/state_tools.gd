@@ -79,17 +79,9 @@ func _get_main_screen(ei) -> Dictionary:
 
 
 func _list_main_screens(ei) -> Dictionary:
-	var main_screen_container := _editor_main_screen_container_name(ei)
-	var main_screens := _collect_main_screens(ei, main_screen_container)
-	var current_name := _infer_current_main_screen_name(main_screens, main_screen_container)
-	return _success({
-		"current_screen": current_name,
-		"current_screen_source": _current_screen_source(main_screens, current_name),
-		"main_screen_container": main_screen_container,
-		"count": main_screens.size(),
-		"main_screens": main_screens,
-		"available": _extract_main_screen_names(main_screens)
-	})
+	var result := _get_main_screen(ei)
+	result.data["count"] = result.data.main_screens.size()
+	return result
 
 
 func _get_focus_context(ei) -> Dictionary:
@@ -150,62 +142,57 @@ func _set_main_screen(ei, screen: String) -> Dictionary:
 			"main_screens": before_screens
 		})
 	var resolved_screen := _main_screen_summary_label(matched_screen)
-	ei.set_main_screen_editor(resolved_screen)
-	var after_data: Dictionary = _get_main_screen(ei).get("data", {})
-	var after_screen := str(after_data.get("current_screen", ""))
-	var after_screens: Array = after_data.get("main_screens", [])
-	var after_matched_screen := _find_main_screen_summary(after_screens, resolved_screen)
-	if after_matched_screen.is_empty():
-		return _error("Screen switch did not take effect: %s" % resolved_screen, {
-			"screen": resolved_screen,
-			"requested_screen": screen,
-			"before_screen": before_screen,
-			"after_screen": after_screen,
-			"current_screen": after_screen,
-			"current_screen_source": str(after_data.get("current_screen_source", "")),
-			"main_screen_container": str(after_data.get("main_screen_container", "")),
-			"matched_main_screen": matched_screen,
-			"main_screens": after_screens,
-			"available": _extract_main_screen_names(after_screens),
-			"visible_button_found": false,
-			"switch_requested": true,
-			"switch_verified": false,
-			"verification_source": "visible_target"
+	var is_dock := str(matched_screen.get("source", "")) == "dock"
+	var target = ei.get_dock_by_name(resolved_screen) if is_dock else null
+	if is_dock and is_instance_valid(target) and target.has_method("make_visible"):
+		target.make_visible()
+		var floating_window = _floating_dock_window(ei, target)
+		if floating_window != null and not floating_window.has_focus():
+			floating_window.grab_focus()
+		# Leaving the Script workspace can also require a main screen switch.
+		if is_instance_valid(target) and not _control_visible(target) and ei.has_method("set_main_screen_editor") and ei.get_dock_by_name(resolved_screen) == target:
+			ei.set_main_screen_editor(resolved_screen)
+	elif not is_dock and ei.has_method("set_main_screen_editor"):
+		ei.set_main_screen_editor(resolved_screen)
+	else:
+		return _error(tr("Screen activation unavailable: %s") % resolved_screen, {
+			"screen": resolved_screen, "before_screen": before_screen,
+			"switch_requested": false, "switch_verified": false
 		})
-	var active_state_observable := bool(after_matched_screen.get("active_state_observable", false))
-	if active_state_observable and not bool(after_matched_screen.get("active", false)):
-		return _error("Screen switch did not take effect: %s" % resolved_screen, {
-			"screen": resolved_screen,
-			"requested_screen": screen,
-			"before_screen": before_screen,
-			"after_screen": after_screen,
-			"current_screen": after_screen,
-			"current_screen_source": str(after_data.get("current_screen_source", "")),
-			"main_screen_container": str(after_data.get("main_screen_container", "")),
-			"matched_main_screen": after_matched_screen,
-			"main_screens": after_screens,
-			"available": _extract_main_screen_names(after_screens),
-			"visible_button_found": true,
-			"switch_requested": true,
-			"switch_verified": false,
-			"verification_source": "active_button_state"
-		})
-	return _success({
+
+	var data: Dictionary = _get_main_screen(ei).get("data", {})
+	var after := _find_main_screen_summary(data.main_screens, resolved_screen)
+	var button_found := not is_dock and not str(after.get("control_path", "")).is_empty()
+	var observable := bool(after.get("active_state_observable", false))
+	var verified := observable and bool(after.get("active", false))
+	var source := "unavailable"
+	if is_dock:
+		source = "dock_visibility"
+		verified = is_instance_valid(target) and ei.get_dock_by_name(resolved_screen) == target and bool(after.get("visible", false))
+		if verified and bool(after.get("floating", false)):
+			source = "dock_window_focus"
+			verified = bool(after.get("window_focused", false))
+	elif observable:
+		source = "active_button_state"
+	elif button_found:
+		source = "visible_target"
+	data.merge({
 		"screen": resolved_screen,
 		"requested_screen": screen,
 		"before_screen": before_screen,
-		"after_screen": after_screen,
-		"current_screen": after_screen,
-		"current_screen_source": str(after_data.get("current_screen_source", "")),
-		"main_screen_container": str(after_data.get("main_screen_container", "")),
-		"matched_main_screen": after_matched_screen,
-		"main_screens": after_screens,
-		"available": _extract_main_screen_names(after_screens),
-		"visible_button_found": true,
+		"after_screen": data.current_screen,
+		"matched_main_screen": matched_screen if after.is_empty() else after,
+		"visible_button_found": button_found,
 		"switch_requested": true,
-		"switch_verified": active_state_observable and bool(after_matched_screen.get("active", false)),
-		"verification_source": "active_button_state" if active_state_observable else "visible_target"
-	}, "Switched to %s editor" % resolved_screen)
+		"switch_verified": verified,
+		"verification_source": source
+	})
+	var lost_button := not is_dock and not str(matched_screen.get("control_path", "")).is_empty() and not button_found
+	if after.is_empty() or lost_button or ((is_dock or observable) and not verified):
+		return _error("Screen switch did not take effect: %s" % resolved_screen, data)
+	if not verified:
+		return _success(data, tr("Requested switch to %s editor") % resolved_screen)
+	return _success(data, "Switched to %s editor" % resolved_screen)
 
 
 func _get_distraction_free(ei) -> Dictionary:
@@ -227,6 +214,8 @@ func _get_godot_path() -> Dictionary:
 
 
 func _editor_main_screen_container_name(ei) -> String:
+	if ei.has_method("get_dock_by_name"):
+		return ""
 	var current_screen = ei.get_editor_main_screen() if ei != null and ei.has_method("get_editor_main_screen") else null
 	if current_screen == null:
 		return ""
@@ -242,6 +231,8 @@ func _collect_main_screens(ei, current_name: String) -> Array[Dictionary]:
 	var base_control = ei.get_base_control() if ei != null and ei.has_method("get_base_control") else null
 	if base_control != null:
 		_collect_main_screen_buttons(base_control, collected, current_name, 0)
+	if ei.has_method("get_dock_by_name"):
+		return _collect_screen_docks(ei, collected)
 	for builtin_name in builtin_names:
 		if _main_screen_summary_name_exists(collected, builtin_name):
 			continue
@@ -250,7 +241,7 @@ func _collect_main_screens(ei, current_name: String) -> Array[Dictionary]:
 			"title": builtin_name,
 			"text": builtin_name,
 			"control_path": "",
-			"visible": true,
+			"visible": false,
 			"disabled": false,
 			"active": builtin_name == current_name,
 			"inferred_active": builtin_name == current_name,
@@ -259,6 +250,69 @@ func _collect_main_screens(ei, current_name: String) -> Array[Dictionary]:
 			"source": "builtin"
 		})
 	return collected
+
+
+func _floating_dock_window(ei, dock):
+	if not is_instance_valid(dock) or not dock.has_method("get_window") or not ei.has_method("get_base_control"):
+		return null
+	var base = ei.get_base_control()
+	if base == null or not base.has_method("get_window"):
+		return null
+	var window = dock.get_window()
+	return window if window != base.get_window() else null
+
+
+func _screen_dock_labels(ei) -> Array[String]:
+	var labels: Array[String] = ["2D", "3D", "Script", "Game", "Asset Store", "AssetLib"]
+	var base = ei.get_base_control() if ei.has_method("get_base_control") else null
+	if base == null or not base.has_method("find_children"):
+		return labels
+	var main_slot := -2
+	if ClassDB.class_has_integer_constant("EditorDock", "DOCK_SLOT_MAIN_SCREEN"):
+		main_slot = ClassDB.class_get_integer_constant("EditorDock", "DOCK_SLOT_MAIN_SCREEN")
+	for dock in base.find_children("*", "EditorDock", true, false):
+		var title := str(dock.get("title"))
+		if title.is_empty():
+			title = str(dock.name)
+			if title.contains("@") and dock.get_child_count() > 0:
+				title = str(dock.get_child(0).name)
+		if title.is_empty() or labels.has(title):
+			continue
+		var parent = dock.get_parent()
+		var in_main_group: bool = parent != null and parent.is_class("EditorMainScreen")
+		if int(dock.get("default_slot")) == main_slot or in_main_group:
+			if ei.get_dock_by_name(title) == dock:
+				labels.append(title)
+	return labels
+
+
+func _collect_screen_docks(ei, buttons: Array[Dictionary]) -> Array[Dictionary]:
+	var screens: Array[Dictionary] = []
+	var visible_docks: Array[Dictionary] = []
+	for label in _screen_dock_labels(ei):
+		var dock = ei.get_dock_by_name(label)
+		if not is_instance_valid(dock):
+			continue
+		var visible := _control_visible(dock)
+		var window = _floating_dock_window(ei, dock)
+		var summary := {
+			"floating": window != null, "window_focused": window != null and window.has_focus(),
+			"name": label, "title": label, "text": label,
+			"source": "dock", "control_path": _control_path(dock),
+			"visible": visible, "disabled": false, "rect": _control_rect(dock),
+			"active": false, "inferred_active": false, "active_state_observable": false
+		}
+		screens.append(summary)
+		if visible:
+			visible_docks.append(summary)
+	for button in buttons:
+		if not _main_screen_summary_name_exists(screens, button.name):
+			screens.append(button)
+	# Several main docks can be visible at once. Visibility alone cannot pick a winner.
+	if visible_docks.size() == 1 and _infer_current_main_screen_name(screens, "").is_empty() and (not visible_docks[0].floating or visible_docks[0].window_focused):
+		visible_docks[0]["active"] = true
+		visible_docks[0]["inferred_active"] = true
+	return screens
 
 
 func _collect_main_screen_buttons(node, collected: Array[Dictionary], current_name: String, depth: int) -> void:
@@ -343,6 +397,8 @@ func _infer_current_main_screen_name(screens: Array, fallback_name: String) -> S
 func _current_screen_source(screens: Array, current_name: String) -> String:
 	if current_name.is_empty():
 		return "unavailable"
+	if _find_main_screen_summary(screens, current_name).get("source") == "dock":
+		return "dock_visibility"
 	for item in screens:
 		if item is Dictionary:
 			var data: Dictionary = item

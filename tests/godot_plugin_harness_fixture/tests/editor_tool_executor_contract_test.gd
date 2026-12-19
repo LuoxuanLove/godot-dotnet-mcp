@@ -3,6 +3,7 @@ extends RefCounted
 # {"name": "editor_tool_executor_contracts"}
 
 const EditorExecutorScript = preload("res://addons/godot_dotnet_mcp/tools/editor/executor.gd")
+const EditorCompatibilityScript = preload("res://addons/godot_dotnet_mcp/tools/editor_tools.gd")
 
 
 class FakeMainScreen:
@@ -137,9 +138,18 @@ class FakeScreenshotTexture:
 	extends RefCounted
 
 	var _image := FakeScreenshotImage.new()
+	var get_image_call_count := 0
+	var image_available := true
+
+	func get_width() -> int:
+		return _image.width
+
+	func get_height() -> int:
+		return _image.height
 
 	func get_image():
-		return _image
+		get_image_call_count += 1
+		return _image if image_available else null
 
 
 class FakeEditorViewport:
@@ -334,6 +344,7 @@ class FakeUiControl:
 	var focused := false
 	var button_pressed := false
 	var _ui_class := "Control"
+	var rect_read_count := 0
 	var _parent_ref: WeakRef = null
 	var _children: Array = []
 	var _rect := Rect2(0, 0, 100, 24)
@@ -371,6 +382,7 @@ class FakeUiControl:
 		return visible
 
 	func get_global_rect() -> Rect2:
+		rect_read_count += 1
 		return _rect
 
 	func get_ui_class() -> String:
@@ -526,6 +538,84 @@ class FakeSelection:
 		return _nodes
 
 
+class FakeDockWindow:
+	extends RefCounted
+
+	var focused := false
+	var requested := false
+
+	func has_focus() -> bool:
+		return focused
+
+	func grab_focus() -> void:
+		requested = true
+
+
+class FakeScreenDock:
+	extends RefCounted
+
+	var title := "Timeline"
+	var name := "Timeline"
+	var default_slot := 0
+	var window = null
+	var parent = null
+	var children: Array = []
+
+	func get_child_count() -> int:
+		return children.size()
+
+	func get_child(index: int):
+		return children[index]
+
+	func get_parent():
+		return parent
+
+	func get_window():
+		return window
+
+	var visible := false
+	var ignore_activation := false
+
+	func make_visible() -> void:
+		if not ignore_activation:
+			visible = true
+
+	func is_visible_in_tree() -> bool:
+		return visible
+
+
+class FakeDockInterface:
+	extends RefCounted
+
+	var docks := {"2D": FakeScreenDock.new(), "Script": FakeScreenDock.new()}
+
+	func get_dock_by_name(label: String):
+		return docks.get(label)
+
+
+class FakeFloatingInterface:
+	extends FakeDockInterface
+
+	func get_base_control():
+		return self
+
+	func get_window():
+		return null
+
+	func find_children(_pattern, _type, _recursive, _owned):
+		return docks.values()
+
+
+class FakeMainScreenDockInterface:
+	extends FakeDockInterface
+
+	var requested := ""
+
+	func set_main_screen_editor(label: String) -> void:
+		requested = label
+		docks[label].visible = true
+
+
 class FakeEditorInterface:
 	extends RefCounted
 
@@ -651,6 +741,81 @@ var _scene_root: Node = null
 
 func run_case(tree: SceneTree) -> Dictionary:
 	var executor = EditorExecutorScript.new()
+	var dock_interface := FakeDockInterface.new()
+	executor.configure_context({"editor_interface": dock_interface})
+	var dock_list: Dictionary = executor.execute("status", {"action": "list_main_screens"})
+	if dock_list.get("data", {}).get("available", []) != ["2D", "Script"]:
+		return _failure("Dock discovery must only expose registered screens.")
+	var request := {"action": "set_main_screen", "screen": "script"}
+	dock_interface.docks.Script.ignore_activation = true
+	var rejected: Dictionary = executor.execute("status", request)
+	if rejected.get("success", true) or rejected.get("data", {}).get("switch_verified", true):
+		return _failure("A hidden dock must fail switch verification.")
+	dock_interface.docks.Script.ignore_activation = false
+	var activated: Dictionary = executor.execute("status", request)
+	if not activated.get("success", false) or not activated.data.switch_verified or activated.data.visible_button_found or activated.data.current_screen != "Script":
+		return _failure("A hidden Script dock must open with verified visibility and no button.")
+	dock_interface.docks["2D"].visible = true
+	var split: Dictionary = executor.execute("status", {"action": "get_main_screen"})
+	if split.data.current_screen != "" or split.data.current_screen_source != "unavailable":
+		return _failure("Split docks cannot identify a single current screen from visibility.")
+	var main_screen_interface := FakeMainScreenDockInterface.new()
+	var floating := FakeFloatingInterface.new()
+	var window := FakeDockWindow.new()
+	floating.docks.Script.window = window
+	floating.docks.Script.visible = true
+	executor.configure_context({"editor_interface": floating})
+	var unfocused: Dictionary = executor.execute("status", request)
+	if not window.requested or unfocused.data.switch_verified or unfocused.success:
+		return _failure("A visible floating window must acquire focus before reporting success.")
+	window.focused = true
+	var focused_result: Dictionary = executor.execute("status", request)
+	if not focused_result.data.switch_verified or focused_result.data.verification_source != "dock_window_focus":
+		return _failure("Floating dock verification should read window focus.")
+	var group := RefCounted.new()
+	floating.docks["2D"].parent = group
+	floating.docks["Timeline"] = FakeScreenDock.new()
+	floating.docks.Timeline.parent = group
+	floating.docks.Timeline.default_slot = ClassDB.class_get_integer_constant("EditorDock", "DOCK_SLOT_MAIN_SCREEN") if ClassDB.class_has_integer_constant("EditorDock", "DOCK_SLOT_MAIN_SCREEN") else -2
+	var custom: Dictionary = executor.execute("status", {"action": "set_main_screen", "screen": "timeline"})
+	if not custom.success or not custom.data.switch_verified or not custom.data.available.has("Timeline"):
+		return _failure("Registered main screen plugins must be discoverable and activatable.")
+	floating.docks.Timeline.title = ""
+	var unnamed: Dictionary = executor.execute("status", {"action": "set_main_screen", "screen": "timeline"})
+	if not unnamed.success:
+		return _failure("Main docks without a custom title must use the node name.")
+	floating.docks.Timeline.name = "@EditorDock@1"
+	floating.docks.Timeline.children = [FakeScreenDock.new()]
+	var automatic: Dictionary = executor.execute("status", {"action": "set_main_screen", "screen": "timeline"})
+	if not automatic.success:
+		return _failure("Autogenerated dock names should use the first content node name.")
+	var storage := RefCounted.new()
+	floating.docks["2D"].parent = storage
+	floating.docks.Timeline.parent = storage
+	floating.docks["Audio"] = FakeScreenDock.new()
+	floating.docks.Audio.title = "Audio"
+	floating.docks.Audio.name = "Audio"
+	floating.docks.Audio.parent = storage
+	var closed: Dictionary = executor.execute("status", {"action": "list_main_screens"})
+	if closed.data.available.has("Audio") or not closed.data.available.has("Timeline"):
+		return _failure("Shared closed-dock storage must not imply main-screen membership.")
+	main_screen_interface.docks["2D"].ignore_activation = true
+	executor.configure_context({"editor_interface": main_screen_interface})
+	var main_switch: Dictionary = executor.execute("status", {"action": "set_main_screen", "screen": "2d"})
+	if main_screen_interface.requested != "2D" or not main_switch.data.switch_verified:
+		return _failure("A hidden workspace dock should retry with the canonical main screen name.")
+	executor.configure_context({"editor_interface": RefCounted.new()})
+	var unsupported: Dictionary = executor.execute("status", request)
+	if unsupported.get("success", true) or unsupported.get("data", {}).get("switch_requested", true):
+		return _failure("Missing editor activation APIs must return a structured failure.")
+	var executor_base_script = executor.get_script().get_base_script()
+	if executor_base_script == null or str(executor_base_script.resource_path) != "res://addons/godot_dotnet_mcp/tools/base_tools.gd":
+		return _failure("editor/executor.gd should own the editor implementation and extend base_tools.gd directly.")
+	var compatibility_executor = EditorCompatibilityScript.new()
+	var compatibility_base_script = compatibility_executor.get_script().get_base_script()
+	if compatibility_base_script == null or str(compatibility_base_script.resource_path) != "res://addons/godot_dotnet_mcp/tools/editor/executor.gd":
+		return _failure("editor_tools.gd should remain only as a compatibility wrapper around editor/executor.gd.")
+
 	var editor_interface := FakeEditorInterface.new()
 	var editor_plugin := FakeEditorPlugin.new(editor_interface)
 	_ensure_editor_plugin_fixture()
@@ -929,14 +1094,25 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var display_numeric_value_path := str(display_numeric_value.get_path())
 	var observed_button_path := str(observed_button.get_path())
 	var input_only_button_path := str(input_only_button.get_path())
+	var viewport_texture = editor_interface.get_base_control().get_viewport().get_texture()
+	var image_reads_before: int = viewport_texture.get_image_call_count
+	var rejected_rect_reads: int = refresh_button.rect_read_count
+	viewport_texture.image_available = false
 	var list_controls_result: Dictionary = executor.execute("ui_control", {
 		"action": "list_visible",
-		"class_name": "LineEdit"
+		"class_name": "LineEdit",
+		"include_hidden": true
 	})
 	if not bool(list_controls_result.get("success", false)):
 		return _failure("Editor ui_control list_visible failed through the split service path.")
 	if int(list_controls_result.get("data", {}).get("count", 0)) < 1:
 		return _failure("Editor ui_control list_visible should return at least one visible LineEdit.")
+	if refresh_button.rect_read_count != rejected_rect_reads:
+		return _failure("Class filtering must reject controls before reading geometry or coordinate metadata.")
+	var nonmatching_rect_reads: int = search_field.rect_read_count
+	var no_match_result: Dictionary = executor.execute("ui_control", {"action": "list_visible", "text_query": "unmatched-control-query", "include_hidden": true})
+	if int(no_match_result.get("data", {}).get("count", -1)) != 0 or search_field.rect_read_count != nonmatching_rect_reads:
+		return _failure("Text filtering must preserve empty results without describing nonmatching controls.")
 
 	var get_control_result: Dictionary = executor.execute("ui_control", {
 		"action": "get_control",
@@ -946,6 +1122,17 @@ func run_case(tree: SceneTree) -> Dictionary:
 		return _failure("Editor ui_control get_control failed through the split service path.")
 	if str(get_control_result.get("data", {}).get("control", {}).get("class", "")) != "LineEdit":
 		return _failure("Editor ui_control get_control should preserve the control class.")
+	if viewport_texture.get_image_call_count != image_reads_before:
+		return _failure("Control enumeration and inspection must not read viewport pixels, including unavailable images.")
+	viewport_texture._image.width = 640
+	viewport_texture._image.height = 360
+	var scaled_control: Dictionary = executor.execute("ui_control", {"action": "get_control", "target_path": search_field_path})
+	var scaled_mapping: Dictionary = scaled_control.get("data", {}).get("control", {}).get("coordinate_mapping", {})
+	if scaled_mapping.get("screenshot_size", {}) != {"x": 640, "y": 360} or scaled_mapping.get("viewport_to_screenshot_scale", {}) != {"x": 2.0, "y": 2.0}:
+		return _failure("Control coordinate metadata must derive screenshot dimensions and scale from texture size.")
+	viewport_texture._image.width = 320
+	viewport_texture._image.height = 180
+	viewport_texture.image_available = true
 
 	var focus_control_result: Dictionary = executor.execute("ui_control", {
 		"action": "focus_control",
@@ -1080,6 +1267,7 @@ func run_case(tree: SceneTree) -> Dictionary:
 	if not bool(refresh_button.button_pressed):
 		return _failure("Editor ui_control activate_control should activate the target control.")
 
+	image_reads_before = viewport_texture.get_image_call_count
 	var capture_control_result: Dictionary = executor.execute("ui_control", {
 		"action": "capture_control",
 		"target_path": search_field_path,
@@ -1087,6 +1275,8 @@ func run_case(tree: SceneTree) -> Dictionary:
 	})
 	if not bool(capture_control_result.get("success", false)):
 		return _failure("Editor ui_control capture_control failed through the split service path.")
+	if viewport_texture.get_image_call_count != image_reads_before + 1:
+		return _failure("Control capture must read pixels once while its returned metadata avoids another readback.")
 	var control_capture_path := ProjectSettings.globalize_path(str(capture_control_result.get("data", {}).get("path", "")))
 	if not FileAccess.file_exists(control_capture_path):
 		return _failure("Editor ui_control capture_control did not create the cropped PNG file.")

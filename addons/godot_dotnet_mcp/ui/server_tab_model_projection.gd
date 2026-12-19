@@ -15,11 +15,13 @@ func project(model: Dictionary) -> Dictionary:
 	var stats: Dictionary = model.get("stats", {})
 	var self_diagnostics: Dictionary = model.get("self_diagnostics", {})
 	var is_running := bool(model.get("is_running", false))
+	var service_host := _normalize_service_host(str(settings.get("host", DEFAULT_HOST)))
 
 	return {
 		"overview": {
 			"health_text": _build_overview_health_text(self_diagnostics, localization),
-			"service_text": _build_overview_service_text(is_running, settings, localization),
+			"service_text": _build_overview_service_text(is_running, settings, service_host, localization),
+			"service_risk": _build_service_bind_risk(service_host, localization),
 			"connections_text": _build_overview_connections_text(stats),
 			"config_text": _build_overview_config_text(model, localization),
 			"activity_text": _build_overview_activity_text(stats, localization)
@@ -34,19 +36,61 @@ func project(model: Dictionary) -> Dictionary:
 
 func _build_overview_health_text(self_diagnostics: Dictionary, localization) -> String:
 	var status = str(self_diagnostics.get("status", "ok"))
-	var summary = str(self_diagnostics.get("summary", ""))
+	if self_diagnostics.is_empty():
+		return _get_localized_text(localization, "self_diag_unavailable", "Diagnostics unavailable")
 	var active_incidents = int(self_diagnostics.get("active_incident_count", 0))
 	var status_text = _get_self_diag_status_text(status, localization)
 	if active_incidents > 0:
-		return "%s · %s (%d)" % [status_text, summary, active_incidents]
-	return "%s · %s" % [status_text, summary]
+		var count_text := _get_localized_text(localization, "self_diag_active_incidents", "Active incidents: %d")
+		return "%s · %s" % [status_text, count_text % active_incidents]
+	return status_text
 
 
-func _build_overview_service_text(is_running: bool, settings: Dictionary, localization) -> String:
+func _build_overview_service_text(is_running: bool, settings: Dictionary, host: String, localization) -> String:
 	var service_state_key := "status_running" if is_running else "status_stopped"
 	var service_state := _get_localized_text(localization, service_state_key, service_state_key.capitalize())
-	var endpoint = "http://%s:%d/mcp" % [settings.get("host", DEFAULT_HOST), int(settings.get("port", DEFAULT_PORT))]
+	var endpoint = "http://%s:%d/mcp" % [host, int(settings.get("port", DEFAULT_PORT))]
+	var risk := _build_service_bind_risk(host, localization)
+	if not risk.is_empty():
+		return "%s · %s · %s" % [service_state, endpoint, str(risk.get("summary_text", ""))]
 	return "%s · %s" % [service_state, endpoint]
+
+
+func _normalize_service_host(host: String) -> String:
+	var normalized := host.strip_edges()
+	if normalized.is_empty():
+		return DEFAULT_HOST
+	return normalized
+
+
+func _build_service_bind_risk(host: String, localization) -> Dictionary:
+	var normalized := host.strip_edges().to_lower()
+	if _is_loopback_host(normalized):
+		return {}
+	var risk_code := "external_host"
+	if normalized == "0.0.0.0" or normalized == "::" or normalized == "[::]":
+		risk_code = "wildcard_host"
+	var summary := _get_localized_text(
+		localization,
+		"server_bind_risk_%s" % risk_code,
+		"External bind: reachable outside this machine"
+	)
+	return {
+		"code": risk_code,
+		"host": host,
+		"summary_text": summary,
+		"severity": "warning"
+	}
+
+
+func _is_loopback_host(normalized_host: String) -> bool:
+	if normalized_host.is_empty():
+		return true
+	if normalized_host == "localhost" or normalized_host == "127.0.0.1" or normalized_host == "::1" or normalized_host == "[::1]":
+		return true
+	if normalized_host.begins_with("127."):
+		return true
+	return false
 
 
 func _build_overview_connections_text(stats: Dictionary) -> String:
@@ -92,7 +136,8 @@ func _get_overview_language_text(current_language: String, localization) -> Stri
 	if current_language.is_empty():
 		current_language = DEFAULT_LANGUAGE
 	if localization != null and localization.has_method("get_language_display_name"):
-		return str(localization.get_language_display_name(current_language, current_language))
+		var language_code := current_language.replace("-", "_")
+		return str(localization.get_language_display_name(language_code, language_code))
 	return current_language.capitalize()
 
 
@@ -118,7 +163,7 @@ func _project_self_diagnostics(model: Dictionary, diagnostics: Dictionary, local
 		return {
 			"badge_text": "",
 			"badge_color": _get_self_diag_status_color("ok"),
-			"summary_text": _get_localized_text(localization, "self_diag_empty", ""),
+			"summary_text": _get_localized_text(localization, "self_diag_unavailable", "Diagnostics unavailable"),
 			"details_text": "",
 			"clear_disabled": true,
 			"copy_text": str(model.get("self_diagnostic_copy_text", ""))
@@ -209,7 +254,7 @@ func _project_language_options(model: Dictionary, localization) -> Array:
 		options.append({
 			"text": _get_language_display_name(localization, language_code, current_language),
 			"value": language_code,
-			"selected": language_code == current_language
+			"selected": language_code.replace("-", "_") == current_language.replace("-", "_")
 		})
 	return options
 

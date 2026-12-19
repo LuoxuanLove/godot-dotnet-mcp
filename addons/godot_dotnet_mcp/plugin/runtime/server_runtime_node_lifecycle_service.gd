@@ -65,9 +65,10 @@ func ensure_server_node(
 		)
 		PluginSelfDiagnosticStore.record_operation_phase(diagnostic_operation_id, "server_node.initialize", initialize_started)
 
-	if server.has_method("set_disabled_tools"):
+	var disabled_tools = settings.get("disabled_tools", [])
+	if server.has_method("set_disabled_tools") and disabled_tools is Array and not (disabled_tools as Array).is_empty():
 		var disabled_tools_started = PluginSelfDiagnosticStore.begin_phase()
-		server.set_disabled_tools(settings.get("disabled_tools", []))
+		server.set_disabled_tools(disabled_tools)
 		PluginSelfDiagnosticStore.record_operation_phase(diagnostic_operation_id, "server_node.set_disabled_tools", disabled_tools_started)
 
 	var signals_started = PluginSelfDiagnosticStore.begin_phase()
@@ -105,13 +106,21 @@ func ensure_stdio_server_node(plugin_root: EditorPlugin, existing_stdio_server: 
 
 	if server != null and is_instance_valid(server) and server.has_method("get_tool_loader"):
 		var stdio_initialize_started = PluginSelfDiagnosticStore.begin_phase()
-		stdio_server.initialize(server.get_tool_loader(), _as_bool(settings.get("debug_mode", false)))
+		var loader = server.get_initialized_tool_loader() if server.has_method("get_initialized_tool_loader") else server.get_tool_loader()
+		stdio_server.initialize(loader, _as_bool(settings.get("debug_mode", false)))
+		if server.has_method("peek_tool_loader") and stdio_server.has_method("set_loader_provider"):
+			stdio_server.set_loader_provider(Callable(server, "peek_tool_loader"))
 		PluginSelfDiagnosticStore.record_operation_phase(diagnostic_operation_id, "stdio_server.initialize", stdio_initialize_started)
 
 	if stdio_server.has_method("set_disabled_tools"):
 		var stdio_disabled_started = PluginSelfDiagnosticStore.begin_phase()
 		stdio_server.set_disabled_tools(settings.get("disabled_tools", []))
 		PluginSelfDiagnosticStore.record_operation_phase(diagnostic_operation_id, "stdio_server.set_disabled_tools", stdio_disabled_started)
+	if stdio_server.has_method("set_framing_mode"):
+		var stdio_framing_started = PluginSelfDiagnosticStore.begin_phase()
+		var stdio_framing_mode := str(settings.get("stdio_framing_mode", "newline"))
+		stdio_server.set_framing_mode(stdio_framing_mode)
+		PluginSelfDiagnosticStore.record_operation_phase(diagnostic_operation_id, "stdio_server.set_framing_mode", stdio_framing_started, {"mode": stdio_framing_mode})
 	if stdio_server.has_method("start"):
 		var stdio_start_started = PluginSelfDiagnosticStore.begin_phase()
 		stdio_server.start()
@@ -142,6 +151,11 @@ func _connect_server_signals(
 
 func _dispose_node(node: Node) -> void:
 	if node == null or not is_instance_valid(node):
+		return
+	# Clearing the script below bypasses its PREDELETE notification.
+	if node.has_method("dispose"):
+		node.dispose()
+	if not is_instance_valid(node):
 		return
 	if node.get_parent() != null:
 		node.get_parent().remove_child(node)

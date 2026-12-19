@@ -236,6 +236,53 @@ func run_case(tree: SceneTree) -> Dictionary:
 	if DapExecutorScript == null:
 		return _failure("DAP executor script should load.")
 	var dap_executor = DapExecutorScript.new()
+	var burst := "Content-Length: 2\r\n\r\n{}".repeat(35).to_utf8_buffer()
+	var drained: Array = []
+	var first: Dictionary = dap_executor._drain_frames(burst, drained, "burst")
+	if not first.get("more", false) or drained.size() != 32:
+		return _failure("DAP event bursts must yield after 32 frames.")
+	var tail: Dictionary = dap_executor._drain_frames(first.buffer, drained, "burst")
+	if not tail.buffer.is_empty() or drained.size() != 35:
+		return _failure("Deferred DAP frames must resume without losing the tail.")
+	var full := ("Content-Length: 1048576\r\n\r\n" + "{}" + " ".repeat(1048574) + "Content-Length: 2\r\n\r\n{}").to_utf8_buffer()
+	if full.size() > dap_executor.MAX_BUFFER_BYTES:
+		return _failure("A complete maximum-size DAP body needs room for framing and the next header.")
+	var full_result: Dictionary = dap_executor._drain_frames(full, drained, "full")
+	if not full_result.success or not full_result.buffer.is_empty() or drained.size() != 37:
+		return _failure("A full DAP body and following frame must both decode.")
+	var fresh: Array = []
+	drained.resize(200)
+	dap_executor._drain_frames(burst, drained, "rollover", fresh)
+	if fresh.size() != 32 or drained.size() != 200:
+		return _failure("A full session history must still collect newly polled events.")
+	for _index in range(6):
+		dap_executor._drain_frames(burst, drained, "rollover", fresh)
+	if fresh.size() != 224 or drained.size() != 200:
+		return _failure("One output poll must retain new messages beyond the session history window.")
+	var rows := [[""], {"a": "", "b": [""]}, [""]]
+	if dap_executor._remaining_request_budget(rows, JSON.stringify(rows).length()) != 0:
+		return _failure("Request preflight must only charge separators between container entries.")
+	var capped: Array = []
+	capped.resize(1023)
+	var boundary: Dictionary = dap_executor._drain_frames(burst, drained, "bounded", capped)
+	if not boundary.get("poll_limit", false) or capped.size() != 1024:
+		return _failure("A partial batch must stop before exceeding the output count limit.")
+	var tiny: Dictionary = dap_executor._drain_frames(burst, drained, "bytes", [], 20)
+	if not tiny.get("poll_limit", false) or tiny.buffer != burst:
+		return _failure("An over-budget frame must remain intact for the next poll.")
+	var final_event := JSON.stringify({"type": "event", "event": "output", "body": {"output": "tail"}})
+	var final_frame := ("Content-Length: %d\r\n\r\n" % final_event.length() + final_event).to_utf8_buffer()
+	dap_executor._remember_session("closed", {
+		"id": "closed", "peer": StreamPeerTCP.new(), "host": "127.0.0.1",
+		"port": 26600, "buffer": final_frame, "messages": []
+	})
+	var final_output: Dictionary = await dap_executor.execute_async("debugger", {
+		"action": "output", "session_id": "closed", "host": "127.0.0.1", "port": 26600, "timeout_ms": 100
+	})
+	if not dap_executor._get_session("closed").is_empty():
+		return _failure("The final output poll must retire a closed adapter session.")
+	if final_output.get("data", {}).get("outputs", []) != [{"output": "tail"}]:
+		return _failure("An output poll must recover a complete buffered tail after the adapter closes.")
 	var dap_tools: Array[Dictionary] = dap_executor.get_tools()
 	var dap_tool := _find_tool(dap_tools, "debugger")
 	if dap_tool.is_empty():
@@ -396,16 +443,24 @@ func run_case(tree: SceneTree) -> Dictionary:
 		return _failure("DAP endpoint mismatch disconnect should report dap_invalid_session_state.")
 	if not _commands(mismatch_server.drain_messages()).is_empty():
 		return _failure("DAP endpoint mismatch should not send disconnect to the new endpoint.")
+	var launch_text := "调试".repeat(25000)
+	var launch_frame := Engine.get_process_frames()
+	var concurrent := []
+	_check_busy.call_deferred(dap_executor, lifecycle_session, concurrent)
 	var launch_result: Dictionary = await dap_executor.execute_async("debugger", {
 		"action": "launch",
 		"session_id": lifecycle_session,
 		"host": "127.0.0.1",
 		"port": lifecycle_port,
 		"timeout_ms": REQUEST_TIMEOUT_MS,
-		"adapter_args": {"scene": "res://GameMain.tscn"}
+		"adapter_args": {"scene": "res://GameMain.tscn", "text": launch_text}
 	})
 	if not bool(launch_result.get("success", false)):
 		return _failure("DAP launch should complete after initialize: %s" % str(launch_result.get("error", "")))
+	if Engine.get_process_frames() - launch_frame < 2:
+		return _failure("A multi-slice DAP request must yield to the editor between writes.")
+	if concurrent != [false, true]:
+		return _failure("Only the active DAP session should reject a concurrent operation.")
 	var lifecycle_breakpoint_result: Dictionary = await dap_executor.execute_async("debugger", {
 		"action": "set_breakpoint",
 		"session_id": lifecycle_session,
@@ -444,7 +499,10 @@ func run_case(tree: SceneTree) -> Dictionary:
 	})
 	if (threads_result.get("data", {}).get("response", {}).get("body", {}).get("threads", []) as Array).is_empty():
 		return _failure("DAP threads should return thread data from the persistent session.")
-	var lifecycle_commands := _commands(lifecycle_server.drain_messages())
+	var lifecycle_messages: Array = lifecycle_server.drain_messages()
+	var lifecycle_commands := _commands(lifecycle_messages)
+	if lifecycle_messages.size() < 2 or lifecycle_messages[1].arguments.get("text", "") != launch_text:
+		return _failure("The full UTF-8 launch argument should survive partial DAP writes.")
 	var expected_prefix := ["initialize", "launch", "setBreakpoints", "configurationDone", "threads"]
 	if lifecycle_commands.slice(0, expected_prefix.size()) != expected_prefix:
 		return _failure("DAP lifecycle should preserve command order. Expected %s, got %s" % [str(expected_prefix), str(lifecycle_commands)])
@@ -607,6 +665,22 @@ func run_case(tree: SceneTree) -> Dictionary:
 		return _failure("DAP output should keep collecting output events until timeout.")
 	if str((output_lines[0] as Dictionary).get("output", "")).find("contract output one") == -1 or str((output_lines[1] as Dictionary).get("output", "")).find("contract output two") == -1:
 		return _failure("DAP output should preserve all output event payloads.")
+	var long_line := "x".repeat(90000)
+	var event_body := JSON.stringify({"type": "event", "event": "output", "body": {"output": long_line}})
+	var event_bytes := ("Content-Length: %d\r\n\r\n" % event_body.length() + event_body).to_utf8_buffer()
+	var existing_session: Dictionary = dap_executor._get_session(dap_executor._session_id({}))
+	existing_session.buffer = event_bytes.slice(0, 65536)
+	output_server._send_raw_frame(event_bytes.slice(65536))
+	var resumed: Array = []
+	for _attempt in range(8):
+		var poll: Dictionary = await dap_executor.execute_async("debugger", {
+			"action": "output", "host": "127.0.0.1", "port": output_port, "timeout_ms": 1
+		})
+		resumed = poll.get("data", {}).get("outputs", [])
+		if not resumed.is_empty():
+			break
+	if resumed.size() != 1 or resumed[0].output != long_line:
+		return _failure("A short output poll must read the tail of an incomplete frame.")
 	var repeated_output_result: Dictionary = await dap_executor.execute_async("debugger", {
 		"action": "output",
 		"host": "127.0.0.1",
@@ -646,6 +720,12 @@ func run_case(tree: SceneTree) -> Dictionary:
 			"stack_frame_count": (stack_body.get("stackFrames", []) as Array).size()
 		}
 	}
+
+
+func _check_busy(executor, session_id: String, results: Array) -> void:
+	for id in [session_id, "independent"]:
+		var reply: Dictionary = await executor.execute_async("debugger", {"action": "list_breakpoints", "session_id": id})
+		results.append(reply.success)
 
 
 func cleanup_case(_tree: SceneTree) -> void:
