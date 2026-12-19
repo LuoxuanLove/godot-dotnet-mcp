@@ -180,8 +180,13 @@ func run_case(_tree: SceneTree) -> Dictionary:
 			return _failure("An invalid authority must never be advertised.")
 	if router._build_mcp_absolute_url({"host": "[::1]:3000"}) != "http://[::1]:3000/mcp":
 		return _failure("Bracketed loopback IPv6 must remain usable.")
-	if router._build_mcp_absolute_url({"host": "10.0.0.8:3000"}) != "http://10.0.0.8:3000/mcp":
-		return _failure("Direct HTTP endpoints must advertise the actual listener scheme.")
+	var remote_headers := {"host": "10.0.0.8:3000", "x-forwarded-proto": "https"}
+	if not router._build_sse_endpoint_event(remote_headers).is_empty():
+		return _failure("A remote endpoint requires trusted TLS termination.")
+	router.set_trust_proxy_headers(true)
+	if router._build_mcp_absolute_url(remote_headers) != "https://10.0.0.8:3000/mcp":
+		return _failure("Trusted TLS termination must advertise an HTTPS endpoint.")
+	router.set_trust_proxy_headers(false)
 	if not router._is_host_allowed("localhost:0003000"):
 		return _failure("Leading zeroes must not change the port range.")
 

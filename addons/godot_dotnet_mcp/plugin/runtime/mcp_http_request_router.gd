@@ -382,7 +382,9 @@ func _build_mcp_sse_stream_response(headers: Dictionary) -> Dictionary:
 		events = [event]
 	var response_events := events.duplicate()
 	if last_event_id.is_empty():
-		response_events.push_front(_build_sse_endpoint_event(headers))
+		var endpoint := _build_sse_endpoint_event(headers)
+		if not endpoint.is_empty():
+			response_events.push_front(endpoint)
 	var prefix := MCPHttpSseEventQueueScript.format_prefix(response_events)
 	var next_event_index := _sse_event_count(session_id)
 	var replay_end := next_event_index
@@ -477,11 +479,14 @@ func _append_sse_event(session_id: String, payload: Variant, id_prefix: String, 
 
 
 func _build_sse_endpoint_event(headers: Dictionary) -> Dictionary:
+	var url := _build_mcp_absolute_url(headers)
+	if url.is_empty():
+		return {}
 	return {
 		"id": "streamable-http-endpoint-%s" % str(Time.get_ticks_usec()),
 		"event": "endpoint",
 		"retry": MCPHttpSseEventQueueScript.SSE_RETRY_MS,
-		"data": _build_mcp_absolute_url(headers)
+		"data": url
 	}
 
 
@@ -495,6 +500,8 @@ func _build_mcp_absolute_url(headers: Dictionary) -> String:
 	var forwarded_proto := str(headers.get("x-forwarded-proto", "")).strip_edges().to_lower()
 	if _trust_proxy_headers and (forwarded_proto == "http" or forwarded_proto == "https"):
 		scheme = forwarded_proto
+	if scheme != "https" and _normalize_host_name(host) not in ["localhost", "127.0.0.1", "::1"]:
+		return ""
 	return "%s://%s/mcp" % [scheme, host]
 
 
