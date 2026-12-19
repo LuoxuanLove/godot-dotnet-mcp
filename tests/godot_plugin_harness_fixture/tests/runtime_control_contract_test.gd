@@ -92,12 +92,16 @@ func _assert_debugger_bridge_clears_stopped_sessions() -> String:
 		return "Editor debugger bridge should keep the stopped-session callback."
 	var next_callback := source.find("\nfunc _on_session_breaked", start)
 	var stopped_body := source.substr(start, source.length() - start)
+	if not source.contains("\n\t\t_record_session_state(session_id, session, \"attached\", {})"):
+		return "Repeated debugger status synchronization must not emit another attachment."
 	if next_callback > start:
 		stopped_body = source.substr(start, next_callback - start)
 	if stopped_body.find("_record_session_state") == -1 or stopped_body.find("_record_runtime_session_event") == -1:
 		return "Editor debugger bridge should record stopped sessions before cleanup."
 	if stopped_body.find("_wired_sessions.erase(session_id)") == -1:
 		return "Editor debugger bridge should immediately clear stopped sessions from the wired map."
+	if stopped_body.find("owner.record_marker_run_end") < stopped_body.find("_record_runtime_session_event"):
+		return "The stopped marker must be recorded before closing the marker cursor."
 	if source.find("func _is_live_session_for_sync(session_id: int) -> bool:") == -1:
 		return "Editor debugger bridge should filter inactive sessions before rewiring live sessions."
 	if source.find("not include_wired and not _is_live_session_for_sync(session_id)") == -1:

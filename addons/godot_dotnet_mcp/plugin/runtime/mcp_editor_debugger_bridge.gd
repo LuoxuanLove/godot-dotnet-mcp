@@ -16,6 +16,7 @@ const REPLY_CHANNEL := "godot_mcp/runtime_reply"
 const COMMAND_MESSAGE := "godot_mcp/runtime_command:call"
 
 var _wired_sessions: Dictionary = {}
+var _stopped_sessions: Dictionary = {}
 var _last_active_session_id := -1
 var _session_registry_service = EditorDebuggerSessionRegistryServiceScript.new()
 
@@ -90,16 +91,23 @@ func _wire_session(session_id: int) -> void:
 				session.connect(signal_name, handler)
 		_wired_sessions[session_id] = true
 		MCPDebugBuffer.record("debug", "editor_debugger", "Wired debugger session %d" % session_id, "", _build_session_snapshot(session_id, session))
-	_record_session_state(session_id, session, "attached", {})
+		_record_session_state(session_id, session, "attached", {})
 
 
 func _on_session_started(session_id: int) -> void:
+	_stopped_sessions.erase(session_id)
 	var session: EditorDebuggerSession = _resolve_session(session_id)
 	_record_session_state(session_id, session, "started", {})
 	_record_runtime_session_event(session_id, "session_started")
 
 
 func _on_session_stopped(session_id: int) -> void:
+	if _stopped_sessions.has(session_id):
+		return
+	_stopped_sessions[session_id] = true
+	# Include the stop marker before capturing the final cursor or notifying
+	# observers that may synchronously start a replacement scene.
+	_record_runtime_session_event(session_id, "session_stopped")
 	if Engine.is_editor_hint() and Engine.has_singleton("EditorInterface") and not _has_other_active_session(session_id):
 		var editor := Engine.get_singleton("EditorInterface")
 		if editor.has_meta(&"_godot_dotnet_mcp_marker_owner"):
@@ -110,7 +118,6 @@ func _on_session_stopped(session_id: int) -> void:
 				owner.record_marker_run_end(-1 if recent.is_empty() else int(recent[0].get("event_id", -1)))
 	var session: EditorDebuggerSession = _resolve_session(session_id)
 	_record_session_state(session_id, session, "stopped", {})
-	_record_runtime_session_event(session_id, "session_stopped")
 	_wired_sessions.erase(session_id)
 
 
@@ -325,6 +332,6 @@ func _update_last_active_session_id(session_id: int, session: EditorDebuggerSess
 		_last_active_session_id = -1
 		for other_session_id in _wired_sessions.keys():
 			var resolved_session_id := int(other_session_id)
-			if is_session_commandable(resolved_session_id):
+			if resolved_session_id != session_id and _is_session_commandable_internal(resolved_session_id):
 				_last_active_session_id = resolved_session_id
 				break
