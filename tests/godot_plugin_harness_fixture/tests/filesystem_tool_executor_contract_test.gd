@@ -5,6 +5,18 @@ const FilesystemExecutorScript = preload("res://addons/godot_dotnet_mcp/tools/fi
 const TEMP_ROOT := "res://Tmp/godot_dotnet_mcp_filesystem_contracts"
 
 
+class SwitchBeforeAppend:
+	extends FilesystemExecutorScript
+
+	func _open_append(path: String) -> FileAccess:
+		var replacement := FileAccess.open(path, FileAccess.WRITE)
+		if replacement == null:
+			return null
+		replacement.store_buffer(PackedByteArray([65, 0, 66]))
+		replacement.close()
+		return super._open_append(path)
+
+
 class ConcurrentEditProbe:
 	extends FilesystemExecutorScript
 
@@ -354,6 +366,9 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var failed_create: Dictionary = ConcurrentEditProbe.new().execute("file_write", {"action": "append", "path": TEMP_ROOT.path_join("failed-create.txt"), "content": "!"})
 	if failed_create.get("success", true):
 		return _failure("A failed store during append creation must report failure.")
+	var switched: Dictionary = SwitchBeforeAppend.new().execute("file_write", {"action": "append", "path": append_path, "content": "!"})
+	if switched.get("success", true) or FileAccess.get_file_as_bytes(append_path) != PackedByteArray([65, 0, 66]):
+		return _failure("An append must verify the file actually opened for writing.")
 	var single := TEMP_ROOT.path_join("single.failed")
 	var original_file := FileAccess.open(single, FileAccess.WRITE)
 	if original_file == null:

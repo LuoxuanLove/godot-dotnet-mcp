@@ -603,6 +603,10 @@ func _store_text(file: FileAccess, content: String) -> bool:
 	return file.store_string(content)
 
 
+func _open_append(path: String) -> FileAccess:
+	return FileAccess.open(path, FileAccess.READ_WRITE)
+
+
 func _append_file(path: String, content: String) -> Dictionary:
 	if path.is_empty():
 		return _error("Path is required")
@@ -621,11 +625,14 @@ func _append_file(path: String, content: String) -> Dictionary:
 	var protected_error := _guard_protected_plugin_write(path)
 	if not protected_error.is_empty():
 		return protected_error
-	if not _filesystem_path_utils.matches_text_snapshot(path, text_path_result):
+	if not _filesystem_path_utils.validate_project_path(path, false).get("success", false):
 		return _error(tr("File changed before writing: %s") % path)
-	var file := FileAccess.open(path, FileAccess.READ_WRITE)
+	var file := _open_append(path)
 	if file == null:
 		return _error(tr("Cannot append to file: %s") % path)
+	if not _filesystem_path_utils.matches_append_handle(file, text_path_result):
+		file.close()
+		return _error(tr("File changed before writing: %s") % path)
 	file.seek_end()
 	var stored := _store_text(file, content)
 	file.flush()

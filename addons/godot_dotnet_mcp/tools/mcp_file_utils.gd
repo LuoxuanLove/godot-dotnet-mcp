@@ -166,19 +166,28 @@ func _looks_like_text_file(path: String, scan_all: bool, validation: Dictionary,
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return false
+	var valid := _scan_text(file, scan_all, validation, keep_source, count_only)
+	file.close()
+	return valid
+
+
+func matches_append_handle(file: FileAccess, validation: Dictionary) -> bool:
+	var actual := {}
+	return _scan_text(file, true, actual, false, false) and actual.source_digest == validation.source_digest
+
+
+func _scan_text(file: FileAccess, scan_all: bool, validation: Dictionary, keep_source: bool, count_only: bool) -> bool:
 	var length := int(file.get_length())
 	var remaining := length if scan_all else mini(length, _TEXT_SAMPLE_BYTES)
 	var digest := HashingContext.new()
 	var source := PackedByteArray()
 	var characters := 0
 	if scan_all and digest.start(HashingContext.HASH_SHA256) != OK:
-		file.close()
 		return false
 	while remaining > 0:
 		var count := mini(remaining, _TEXT_SCAN_CHUNK_BYTES)
 		var chunk := file.get_buffer(count)
 		if chunk.size() != count or chunk.has(0) or (scan_all and digest.update(chunk) != OK):
-			file.close()
 			return false
 		if keep_source:
 			source.append_array(chunk)
@@ -192,13 +201,11 @@ func _looks_like_text_file(path: String, scan_all: bool, validation: Dictionary,
 				var block := source.slice(0, cut)
 				var decoded := block.get_string_from_utf8()
 				if decoded.to_utf8_buffer() != block:
-					file.close()
 					return false
 				characters += decoded.length()
 				source = source.slice(cut)
 		remaining -= count
 	var unchanged := file.get_length() == length
-	file.close()
 	if scan_all:
 		validation["source_digest"] = digest.finish().hex_encode()
 	if count_only:
