@@ -92,7 +92,7 @@ func validate_text_file_path(path: String, allow_create: bool = false, context: 
 	var ext_error := _validate_text_extension(normalized, context)
 	if not ext_error.is_empty():
 		return ext_error
-	if FileAccess.file_exists(normalized) and not _looks_like_text_file(normalized, allow_create or for_update):
+	if FileAccess.file_exists(normalized) and not _looks_like_text_file(normalized, allow_create or for_update, validation):
 		return _text_file_error("%s must be a text file; binary files are not safe for text operations." % context.capitalize(), normalized)
 	if not allow_create and not FileAccess.file_exists(normalized):
 		return _error("File not found: %s" % normalized)
@@ -162,22 +162,37 @@ func _validate_text_extension(path: String, context: String) -> Dictionary:
 	return {}
 
 
-func _looks_like_text_file(path: String, scan_all: bool) -> bool:
+func _looks_like_text_file(path: String, scan_all: bool, validation: Dictionary) -> bool:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return false
 	var length := int(file.get_length())
 	var remaining := length if scan_all else mini(length, _TEXT_SAMPLE_BYTES)
+	var digest := HashingContext.new()
+	if scan_all and digest.start(HashingContext.HASH_SHA256) != OK:
+		file.close()
+		return false
 	while remaining > 0:
 		var count := mini(remaining, _TEXT_SCAN_CHUNK_BYTES)
 		var chunk := file.get_buffer(count)
-		if chunk.size() != count or chunk.has(0):
+		if chunk.size() != count or chunk.has(0) or (scan_all and digest.update(chunk) != OK):
 			file.close()
 			return false
 		remaining -= count
 	var unchanged := file.get_length() == length
 	file.close()
+	if scan_all:
+		validation["source_digest"] = digest.finish().hex_encode()
 	return unchanged
+
+
+func matches_text_snapshot(path: String, validation: Dictionary) -> bool:
+	if not validate_project_path(path, false).get("success", false):
+		return false
+	if not validation.has("source_digest"):
+		return not FileAccess.file_exists(path)
+	var digest := FileAccess.get_sha256(path)
+	return not digest.is_empty() and digest == validation.source_digest
 
 
 func _has_non_res_scheme(path: String) -> bool:

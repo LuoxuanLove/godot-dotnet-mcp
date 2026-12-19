@@ -5,6 +5,21 @@ const FilesystemExecutorScript = preload("res://addons/godot_dotnet_mcp/tools/fi
 const TEMP_ROOT := "res://Tmp/godot_dotnet_mcp_filesystem_contracts"
 
 
+class ConcurrentEditProbe:
+	extends FilesystemExecutorScript
+
+	var first_path := ""
+
+	func _guard_protected_plugin_write(path: String) -> Dictionary:
+		if first_path.is_empty():
+			first_path = path
+		elif first_path != path:
+			var writer := FileAccess.open(first_path, FileAccess.WRITE)
+			writer.store_buffer(PackedByteArray([65, 0, 66]))
+			writer.close()
+		return super._guard_protected_plugin_write(path)
+
+
 func run_case(_tree: SceneTree) -> Dictionary:
 	var executor = FilesystemExecutorScript.new()
 
@@ -283,6 +298,20 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	})
 	if bool(plugin_write_guard_result.get("success", false)):
 		return _failure("Filesystem executor should reject protected plugin writes case-insensitively.")
+
+	var probe := ConcurrentEditProbe.new()
+	for name in ["one.queue", "two.queue"]:
+		var queued := FileAccess.open(TEMP_ROOT.path_join(name), FileAccess.WRITE)
+		if queued == null:
+			return _failure("Failed to create queue fixture.")
+		queued.store_string("old")
+		queued.close()
+	var conflict: Dictionary = probe.execute("search", {
+		"action": "find_and_replace", "find": "old", "replace": "new",
+		"path": TEMP_ROOT, "filter": "*.queue", "recursive": false
+	})
+	if conflict.get("success", true) or probe.first_path.is_empty() or FileAccess.get_file_as_bytes(probe.first_path) != PackedByteArray([65, 0, 66]):
+		return _failure("A queued replacement must preserve a same-length concurrent binary edit.")
 
 	return {
 		"name": "filesystem_tool_executor_contracts",

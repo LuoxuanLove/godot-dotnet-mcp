@@ -561,6 +561,10 @@ func _write_file(path: String, content: String) -> Dictionary:
 	if not bool(text_path_result.get("success", false)):
 		return text_path_result
 	path = str(text_path_result.get("path", path))
+	return _write_validated_text(path, content, text_path_result)
+
+
+func _write_validated_text(path: String, content: String, validation: Dictionary) -> Dictionary:
 
 	var protected_error = _guard_protected_plugin_write(path)
 	if not protected_error.is_empty():
@@ -571,6 +575,8 @@ func _write_file(path: String, content: String) -> Dictionary:
 	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(dir_path)):
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir_path))
 
+	if not _filesystem_path_utils.matches_text_snapshot(path, validation):
+		return _error("File changed before writing: %s" % path)
 	var file = FileAccess.open(path, FileAccess.WRITE)
 	if not file:
 		return _error("Cannot write file: %s" % path)
@@ -602,15 +608,26 @@ func _append_file(path: String, content: String) -> Dictionary:
 		return text_path_result
 	path = str(text_path_result.get("path", path))
 
-	# Read existing content if file exists
-	var existing = ""
-	if FileAccess.file_exists(path):
-		var read_file = FileAccess.open(path, FileAccess.READ)
-		if read_file:
-			existing = read_file.get_as_text()
-			read_file.close()
-
-	return _write_file(path, existing + content)
+	if not text_path_result.has("source_digest"):
+		return _write_validated_text(path, content, text_path_result)
+	var protected_error := _guard_protected_plugin_write(path)
+	if not protected_error.is_empty():
+		return protected_error
+	var file := FileAccess.open(path, FileAccess.READ_WRITE)
+	if file == null or not _filesystem_path_utils.matches_text_snapshot(path, text_path_result):
+		return _error("Cannot append to changed or inaccessible file: %s" % path)
+	file.seek_end()
+	file.store_string(content)
+	file.flush()
+	var write_error := file.get_error()
+	var size := file.get_length()
+	file.close()
+	if write_error != OK:
+		return _error("Cannot append to file: %s" % path)
+	var fs = _get_filesystem()
+	if fs:
+		fs.scan()
+	return _success({"path": path, "size": size}, "File written")
 
 
 func _delete_file(path: String) -> Dictionary:
@@ -1017,6 +1034,7 @@ func _find_and_replace(find: String, replace: String, path: String, filter: Stri
 				return protected_error
 			pending_writes.append({
 				"path": file_path,
+				"validation": text_path_result,
 				"content": new_content
 			})
 			total_replacements += content.count(find)
@@ -1024,6 +1042,12 @@ func _find_and_replace(find: String, replace: String, path: String, filter: Stri
 	var modified_files: Array[String] = []
 	for pending_write in pending_writes:
 		var file_path := str(pending_write.get("path", ""))
+		if not _filesystem_path_utils.matches_text_snapshot(file_path, pending_write.validation):
+			return _error("File changed before replacement: %s" % file_path, {
+				"path": file_path,
+				"partial_write": not modified_files.is_empty(),
+				"modified_files": modified_files
+			})
 		var write_file = FileAccess.open(file_path, FileAccess.WRITE)
 		if not write_file:
 			return _error("Failed to open file for replacement write: %s" % file_path, {
