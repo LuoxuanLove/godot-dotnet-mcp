@@ -391,7 +391,7 @@ func _disconnect_mcp_sse_session(session_id: String) -> void:
 		return
 	var disconnected_count := int(_connection_state.disconnect_sse_session(session_id))
 	if disconnected_count > 0:
-		_log("Disconnected %d SSE stream(s) for terminated MCP session %s" % [disconnected_count, session_id], "info")
+		_log("Disconnected %d SSE stream(s) for terminated MCP session" % disconnected_count, "info")
 		if _emit_client_disconnected.is_valid():
 			for _i in range(disconnected_count):
 				_emit_client_disconnected.call()

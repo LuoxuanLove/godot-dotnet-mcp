@@ -174,6 +174,14 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("Remaining replay events must continue at the first unsent cursor.")
 	router.set_allowed_cors_origins(["http://localhost:5173"])
 	router.set_allowed_hosts(["10.0.0.8"])
+	for authority in ["127.0.0.1:3000@example.org", "[::1]@example.org", "localhost:65536", "localhost:", "localhost:3/path", "localhost:1#fragment"]:
+		var rejected: Dictionary = await router.route_request_async("GET", "/mcp", "", {"host": authority})
+		if rejected.get("status") != 403 or not router._build_mcp_absolute_url({"host": authority}).is_empty():
+			return _failure("An invalid authority must never be advertised.")
+	if router._build_mcp_absolute_url({"host": "[::1]:3000"}) != "http://[::1]:3000/mcp":
+		return _failure("Bracketed loopback IPv6 must remain usable.")
+	if router._build_mcp_absolute_url({"host": "10.0.0.8:3000"}) != "https://10.0.0.8:3000/mcp":
+		return _failure("Non-loopback endpoints must advertise HTTPS.")
 
 	var missing_host_response: Dictionary = await router.route_request_async("POST", "/mcp", "{\"jsonrpc\":\"2.0\"}", {"content-type": "application/json", "mcp-protocol-version": ProtocolFactsScript.get_protocol_version()})
 	if int(missing_host_response.get("status", 0)) != 403 or str(missing_host_response.get("error", "")) != "HTTP Host is not allowed":

@@ -884,7 +884,7 @@ func _run_sse_session_delete_contract(tree: SceneTree) -> Dictionary:
 		tcp_server.stop()
 		return _failure("SSE DELETE contract should archive the disconnected streaming session.")
 	var archived_session: Dictionary = (recent_sessions as Array)[0]
-	if str(archived_session.get("transport_mode", "")) != "sse" or str(archived_session.get("sse_session_id", "")) != "transport-sse-1":
+	if str(archived_session.get("transport_mode", "")) != "sse" or not archived_session.get("sse_session_present", false) or JSON.stringify(archived_session).contains("transport-sse-1"):
 		tcp_server.stop()
 		return _failure("SSE DELETE contract should preserve terminated SSE stream diagnostics.")
 	if _disconnected_count != 1:
