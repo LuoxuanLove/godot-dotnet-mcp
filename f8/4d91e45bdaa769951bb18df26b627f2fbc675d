@@ -1,0 +1,24 @@
+tests/godot_plugin_harness_fixture/tests/plugin_update_settings_persistence_contract_test.gd
+  s_8f17038b33b01e::t_b15703d3749060 1375-1376,1545-1562
+  s_8f17038b33b01e::t_b1cfc478b300c3 1563-1565
+addons/godot_dotnet_mcp/plugin/runtime/plugin_update_sync_mirror_service.gd
+  s_8f17038b33b01e::t_153d40e1ea7d37 260-261,375-379,399,414-417,430-432,474
+tests/godot_plugin_harness_fixture/tests/plugin_update_sync_mirror_service_contract_test.gd
+  s_8f17038b33b01e::t_153d40e1ea7d37 13-23,51-59,139-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f84d91e45bdaa769951bb18df26b627f2fbc675d",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
