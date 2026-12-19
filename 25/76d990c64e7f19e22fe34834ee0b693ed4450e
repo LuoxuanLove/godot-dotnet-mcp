@@ -1,0 +1,37 @@
+docs/zh-CN/变更日志.md
+  s_8f17038b33b01e::t_f81e404a8d2cb9 27
+  s_8f17038b33b01e::t_3bff0b7a2f8ac4 28
+addons/godot_dotnet_mcp/.dotnet_bridge/ResponseDirectory.cs
+  s_8f17038b33b01e::t_a2845db0a15142 1-120
+scripts/test_dotnet_bridge_safe_writes.ps1
+  s_8f17038b33b01e::t_a2845db0a15142 201-203
+docs/ko/변경-로그.md
+  s_8f17038b33b01e::t_f81e404a8d2cb9 26
+  s_8f17038b33b01e::t_b1c0a8c8f6ac99 27
+addons/godot_dotnet_mcp/.dotnet_bridge/Program.cs
+  s_8f17038b33b01e::t_a2845db0a15142 116,119,123,131,138
+addons/godot_dotnet_mcp/.dotnet_bridge/BridgeWorkspace.cs
+  s_8f17038b33b01e::t_a2845db0a15142 315
+docs/ja/変更履歴.md
+  s_8f17038b33b01e::t_f81e404a8d2cb9 26
+  s_8f17038b33b01e::t_e362e5371946e6 27
+docs/en/CHANGELOG.md
+  s_8f17038b33b01e::t_f81e404a8d2cb9 26
+  s_8f17038b33b01e::t_8e55649c18266e 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2576d990c64e7f19e22fe34834ee0b693ed4450e",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
