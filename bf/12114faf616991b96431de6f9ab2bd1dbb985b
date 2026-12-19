@@ -1,0 +1,32 @@
+docs/zh-CN/测试/冒烟测试与持续集成.md
+  s_8f17038b33b01e::t_77fe4c981b6a4e 67
+docs/ja/テスト/スモークテストと継続的インテグレーション.md
+  s_8f17038b33b01e::t_77fe4c981b6a4e 67
+scripts/validate_refactor_guardrails.ps1
+  s_8f17038b33b01e::t_66b4a9b9816edc 248,258-267
+docs/en/testing/smoke-and-ci.md
+  s_8f17038b33b01e::t_77fe4c981b6a4e 67
+docs/ko/테스트/스모크-테스트와-지속적-통합.md
+  s_8f17038b33b01e::t_77fe4c981b6a4e 56-57
+.github/workflows/version-policy.yml
+  s_8f17038b33b01e::t_81cf9b15683c99 6-9,24-29,38-39,41,52-60,64-69,71-72,75,80-82,100-101,111-112,119-120,127-128
+  s_8f17038b33b01e::t_66b4a9b9816edc 40,73-74,76-78
+scripts/test_refactor_guardrails.ps1
+  s_8f17038b33b01e::t_66b4a9b9816edc 128-131,167-168,176-185,227-229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bf12114faf616991b96431de6f9ab2bd1dbb985b",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
