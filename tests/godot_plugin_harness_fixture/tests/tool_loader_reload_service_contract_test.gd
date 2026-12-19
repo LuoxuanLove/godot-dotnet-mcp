@@ -219,6 +219,8 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	first_reload.entries_by_category = {"empty": {"hot_reloadable": true}}
 	first_reload.instantiate_definitions = {"empty": []}
 	var first_status: Dictionary = service.reload_domain("empty", first_reload.build())
+	if first_reload.disposed.size() != 1 or not first_reload.disposed[0] is FakeExecutor:
+		return _failure("Rejected initial candidates must be disposed.")
 	if not _failed_domains(first_status).has("empty") or first_reload.runtime_by_category.has("empty") or first_reload.definitions_by_category.has("empty"):
 		return _failure("A rejected first reload must not retain a candidate runtime or definitions.")
 
@@ -229,10 +231,12 @@ func run_case(_tree: SceneTree) -> Dictionary:
 
 	var rejected_empty := FakeReloadContext.new()
 	rejected_empty.entries_by_category = {"empty": {"hot_reloadable": true}}
-	rejected_empty.runtime_by_category = {"empty": {"version": 4, "marker": "old"}}
+	rejected_empty.runtime_by_category = {"empty": {"version": 4, "marker": "old", "instance": previous}}
 	rejected_empty.definitions_by_category = {"empty": [{"name": "old_empty"}]}
 	rejected_empty.instantiate_definitions = {"empty": []}
 	var rejected_status: Dictionary = service.reload_domain("empty", rejected_empty.build())
+	if rejected_empty.disposed.size() != 1 or rejected_empty.disposed[0] == previous:
+		return _failure("Only the rejected candidate should be disposed during rollback.")
 	if not _failed_domains(rejected_status).has("empty"):
 		return _failure("Reload service should reject empty definitions unless the manifest allows them.")
 	if str((rejected_empty.runtime_by_category.get("empty", {}) as Dictionary).get("marker", "")) != "old":

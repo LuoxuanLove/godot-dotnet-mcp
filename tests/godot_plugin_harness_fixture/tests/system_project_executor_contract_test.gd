@@ -833,6 +833,17 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("project_lifecycle(action=start) no_focus rejection should report can_run_without_focus=false.")
 
 	var marker_success_executor = SystemProjectExecutorScript.new()
+	var timed_owner = SystemProjectExecutorScript.new()
+	var timed_bridge := FakeBridge.new(FakeToolLoader.new())
+	timed_owner.bridge = timed_bridge
+	timed_owner.configure_runtime({})
+	timed_owner.execute("project_lifecycle", {"action": "start", "timeout_ms": 20})
+	timed_owner.cancel_owned_marker_run()
+	if timed_bridge.scene_run_actions != ["play_main", "stop"]:
+		return _failure("Timeout-only auto-stop must settle during teardown.")
+	await _tree.create_timer(0.04).timeout
+	if timed_bridge.scene_run_actions.size() != 2:
+		return _failure("An old auto-stop timer must not stop a later run.")
 	var owned = SystemProjectExecutorScript.new()
 	var owned_bridge := FakeBridge.new(FakeToolLoader.new())
 	owned.bridge = owned_bridge

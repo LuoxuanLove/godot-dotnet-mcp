@@ -100,7 +100,7 @@ func _on_session_started(session_id: int) -> void:
 
 
 func _on_session_stopped(session_id: int) -> void:
-	if Engine.is_editor_hint() and Engine.has_singleton("EditorInterface"):
+	if Engine.is_editor_hint() and Engine.has_singleton("EditorInterface") and not _has_other_active_session(session_id):
 		var editor := Engine.get_singleton("EditorInterface")
 		if editor.has_meta(&"_godot_dotnet_mcp_marker_owner"):
 			editor.remove_meta(&"_godot_dotnet_mcp_marker_owner")
@@ -108,6 +108,13 @@ func _on_session_stopped(session_id: int) -> void:
 	_record_session_state(session_id, session, "stopped", {})
 	_record_runtime_session_event(session_id, "session_stopped")
 	_wired_sessions.erase(session_id)
+
+
+func _has_other_active_session(stopped_id: int) -> bool:
+	for id in _collect_known_session_ids():
+		if id != stopped_id and _is_live_session_for_sync(id):
+			return true
+	return false
 
 
 func _on_session_breaked(can_debug: bool, session_id: int) -> void:

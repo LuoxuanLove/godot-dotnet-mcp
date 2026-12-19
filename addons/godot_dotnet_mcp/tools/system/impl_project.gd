@@ -1939,18 +1939,16 @@ func _execute_project_lifecycle_with_log_markers(args: Dictionary) -> Dictionary
 		return bridge.error("Failed to start project: %s" % str(run_result.get("error", "unknown")), _build_project_lifecycle_failure_context(custom_scene, run_result))
 	_project_lifecycle_timeout_token += 1
 	var token := _project_lifecycle_timeout_token
-	_marker_stop_token = token if auto_stop else -1
-	if auto_stop and Engine.is_editor_hint() and Engine.has_singleton("EditorInterface"):
-		var editor := Engine.get_singleton("EditorInterface")
-		_marker_scene = str(editor.get_playing_scene())
-		editor.set_meta(MARKER_OWNER, get_instance_id())
+	_track_lifecycle_run(token, auto_stop)
 	var validation: Dictionary = await _wait_for_runtime_log_marker(success_markers, failure_markers, baseline, timeout_ms, poll_interval_ms, log_tail)
-	if _is_closed() or token != _project_lifecycle_timeout_token:
+	if _is_closed() or token != _project_lifecycle_timeout_token or not _owns_lifecycle_run():
 		return {"success": false, "error": tr("Project lifecycle session closed.")}
 	var stop_result: Dictionary = {}
 	if auto_stop:
 		_marker_stop_token = -1
 		stop_result = _stop_project_after_marker_validation(custom_scene if not custom_scene.is_empty() else "main", str(validation.get("status", "unknown")))
+	elif Engine.is_editor_hint() and Engine.has_singleton("EditorInterface"):
+		Engine.get_singleton("EditorInterface").remove_meta(MARKER_OWNER)
 	var result_data := {
 		"started": true,
 		"scene": custom_scene if not custom_scene.is_empty() else "main",
@@ -2029,8 +2027,9 @@ func _wait_for_runtime_log_marker(success_markers: Array[String], failure_marker
 	var tree := Engine.get_main_loop() as SceneTree
 	var started_ms := Time.get_ticks_msec()
 	var cursor_event_id := int(baseline.get("max_event_id", -1))
+	var token := _project_lifecycle_timeout_token
 	while Time.get_ticks_msec() - started_ms <= timeout_ms:
-		if _is_closed():
+		if _is_closed() or token != _project_lifecycle_timeout_token or not _owns_lifecycle_run():
 			return {"status": "cancelled"}
 		var elapsed_ms := Time.get_ticks_msec() - started_ms
 		var recent_events := _fetch_runtime_log_events_after(cursor_event_id, log_tail)
@@ -2156,6 +2155,21 @@ func _append_runtime_log_text(value, parts: Array[String]) -> void:
 			_append_runtime_log_text(item, parts)
 	else:
 		parts.append(str(value))
+
+
+func _track_lifecycle_run(token: int, auto_stop: bool) -> void:
+	_marker_stop_token = token if auto_stop else -1
+	if Engine.is_editor_hint() and Engine.has_singleton("EditorInterface"):
+		var editor := Engine.get_singleton("EditorInterface")
+		_marker_scene = str(editor.get_playing_scene())
+		editor.set_meta(MARKER_OWNER, get_instance_id())
+
+
+func _owns_lifecycle_run() -> bool:
+	if not Engine.is_editor_hint() or not Engine.has_singleton("EditorInterface"):
+		return true
+	var editor := Engine.get_singleton("EditorInterface")
+	return editor.has_meta(MARKER_OWNER) and editor.get_meta(MARKER_OWNER) == get_instance_id()
 
 
 func cancel_owned_marker_run() -> void:
@@ -2398,14 +2412,14 @@ func _schedule_project_auto_stop(timeout_ms: int, scene_label: String) -> void:
 		return
 	_project_lifecycle_timeout_token += 1
 	var token := _project_lifecycle_timeout_token
+	_track_lifecycle_run(token, true)
 	var timer: SceneTreeTimer = tree.create_timer(float(timeout_ms) / 1000.0)
 	timer.timeout.connect(Callable(self, "_on_project_lifecycle_timeout").bind(token, scene_label, timeout_ms), CONNECT_ONE_SHOT)
 
 
 func _on_project_lifecycle_timeout(token: int, scene_label: String, timeout_ms: int) -> void:
-	if token != _project_lifecycle_timeout_token:
+	if token != _project_lifecycle_timeout_token or _is_closed():
 		return
-	if bridge == null:
-		return
+	_marker_stop_token = -1
 	MCPDebugBuffer.record("info", "system", "project_lifecycle auto-stop: scene=%s timeout_ms=%d" % [scene_label, timeout_ms])
-	bridge.call_atomic("scene_run", {"action": "stop"})
+	_stop_project_after_marker_validation(scene_label, "timeout")

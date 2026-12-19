@@ -163,6 +163,9 @@ func _signal_unix_group(pid: int) -> int:
 	var args := PackedStringArray(["-KILL"])
 	if OS.get_name() != "macOS":
 		args.append("--")
+	# The child may not have called setsid yet. Include its individual PID
+	# in the same helper invocation so shutdown does not need another frame.
+	args.append(str(pid))
 	args.append("-%d" % pid)
 	for path in ["/bin/kill", "/usr/bin/kill", "kill"]:
 		if path == "kill" or FileAccess.file_exists(path):
