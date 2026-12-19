@@ -72,6 +72,10 @@ func get_tool_loader_supervisor():
 	return _tool_loader_supervisor
 
 
+func peek_tool_loader():
+	return _tool_loader_supervisor.get_tool_loader() if _tool_loader_supervisor != null else null
+
+
 func get_editor_lifecycle_endpoint():
 	_ensure_editor_lifecycle_endpoint()
 	return _editor_lifecycle_endpoint

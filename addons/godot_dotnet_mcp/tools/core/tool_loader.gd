@@ -39,6 +39,7 @@ var _tool_activity_registry = null
 var _performance: Dictionary = {}
 var _preload_runtimes_on_initialize := false
 var _catalog_revision := 0
+var _last_transport_frame := -1
 
 
 func _init() -> void:
@@ -344,6 +345,14 @@ func execute_tool(category: String, tool_name: String, args: Dictionary) -> Dict
 func execute_tool_async(category: String, tool_name: String, args: Dictionary) -> Dictionary:
 	_ensure_services_ready()
 	return await _execution_service.execute_tool_async(category, tool_name, args, _build_execution_context())
+
+
+func tick_transport(delta: float) -> void:
+	var frame := Engine.get_process_frames()
+	if frame == _last_transport_frame:
+		return
+	_last_transport_frame = frame
+	tick(delta)
 
 
 func tick(delta: float) -> void:
