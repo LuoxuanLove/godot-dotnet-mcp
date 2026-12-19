@@ -1,0 +1,29 @@
+docs/en/CHANGELOG.md
+  s_8f17038b33b01e::t_3837c5f66a14cd 11
+docs/zh-CN/变更日志.md
+  s_8f17038b33b01e::t_3837c5f66a14cd 12
+docs/ja/変更履歴.md
+  s_8f17038b33b01e::t_3837c5f66a14cd 11
+docs/ko/변경-로그.md
+  s_8f17038b33b01e::t_3837c5f66a14cd 11
+addons/godot_dotnet_mcp/plugin/runtime/mcp_resources_service.gd
+  s_8f17038b33b01e::t_3837c5f66a14cd 377,384-385,547-549,631-634,636-637,641-646
+tests/godot_plugin_harness_fixture/tests/mcp_resources_prompts_contract_test.gd
+  s_8f17038b33b01e::t_3837c5f66a14cd 95,102-103,408
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "04f55ff4c8f51f5c7e0e20b9c38c49a9215fc265",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
