@@ -128,6 +128,12 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("Tool loader LSP diagnostics snapshot should report a live service.")
 
 	var exposed_tools: Array[Dictionary] = _loader.get_exposed_tool_definitions()
+	for advertised in exposed_tools:
+		var full_name := str(advertised.name)
+		if _loader.get_exposed_tool_definition(full_name) != advertised:
+			return _failure("Single-tool lookup diverged from the advertised definition for %s." % full_name)
+	if not _loader.get_exposed_tool_definition("system_missing_tool").is_empty():
+		return _failure("An unknown tool must not match a partial category or name.")
 	if exposed_tools.is_empty():
 		return _failure("Tool loader did not return any exposed tool definitions.")
 
@@ -501,6 +507,10 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return hot_reload_result
 
 	_loader.set_disabled_tools(["system_project_state"])
+	if _loader.get_visible_definitions_for_name("system_project_state").is_empty():
+		return _failure("A disabled visible tool should still be known to the supervisor.")
+	if not _loader.get_exposed_tool_definition("system_project_state").is_empty():
+		return _failure("A newly disabled tool must disappear from single-tool lookup immediately.")
 	if _loader.is_tool_exposed("system_project_state"):
 		return _failure("Disabled tool system_project_state should no longer be exposed.")
 

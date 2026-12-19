@@ -235,13 +235,26 @@ func get_exposed_tool_definitions() -> Array[Dictionary]:
 	return _query_service.build_exposed_tool_definitions(_catalog_projection_service, _build_catalog_projection_context(), get_tool_definitions())
 
 
-func is_tool_exposed(tool_name: String) -> bool:
+func get_visible_definitions_for_name(tool_name: String) -> Array[Dictionary]:
 	_ensure_services_ready()
+	if tool_name.is_empty():
+		return []
+	return _catalog_projection_service.build_tool_definitions(_build_catalog_projection_context(), true, tool_name)
+
+
+func get_exposed_tool_definition(tool_name: String) -> Dictionary:
+	var visible := get_visible_definitions_for_name(tool_name)
+	var exposed: Array = _query_service.build_exposed_tool_definitions(_catalog_projection_service, _build_catalog_projection_context(), visible)
+	return {} if exposed.is_empty() else exposed[0]
+
+
+func is_tool_exposed(tool_name: String) -> bool:
+	var visible := get_visible_definitions_for_name(tool_name)
 	return _query_service.is_tool_exposed(
 		tool_name,
-		get_exposed_tool_definitions(),
+		_query_service.build_exposed_tool_definitions(_catalog_projection_service, _build_catalog_projection_context(), visible),
 		_public_surface_policy,
-		get_tool_definitions(),
+		visible,
 		Callable(self, "is_tool_enabled")
 	)
 

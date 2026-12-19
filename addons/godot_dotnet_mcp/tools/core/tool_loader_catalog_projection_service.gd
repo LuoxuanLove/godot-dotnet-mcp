@@ -25,16 +25,21 @@ func build_tools_by_category(context: Dictionary, visible_only: bool) -> Diction
 	return result
 
 
-func build_tool_definitions(context: Dictionary, visible_only: bool) -> Array[Dictionary]:
+func build_tool_definitions(context: Dictionary, visible_only: bool, requested_name: String = "") -> Array[Dictionary]:
 	var definitions: Array[Dictionary] = []
 	for category in _ordered_categories(context):
+		if not requested_name.is_empty() and not requested_name.begins_with(category + "_"):
+			continue
 		if visible_only and not _call_bool(context.get("is_category_visible", Callable()), [category], true):
 			continue
 		for tool_def in _call_array(context.get("ensure_tool_definitions", Callable()), [category]):
 			if not (tool_def is Dictionary):
 				continue
+			var full_name := "%s_%s" % [category, str((tool_def as Dictionary).get("name", ""))]
+			if not requested_name.is_empty() and full_name != requested_name:
+				continue
 			var full_def := decorate_tool_definition(context, category, tool_def)
-			full_def["name"] = "%s_%s" % [category, str((tool_def as Dictionary).get("name", ""))]
+			full_def["name"] = full_name
 			full_def["category"] = category
 			definitions.append(full_def)
 	return definitions
