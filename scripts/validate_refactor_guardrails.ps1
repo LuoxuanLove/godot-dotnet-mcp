@@ -255,13 +255,18 @@ foreach ($spec in $workflowGuardSpecs) {
         continue
     }
     $workflowText = Get-Content -LiteralPath $workflowPath -Raw -Encoding UTF8
-    if ($spec.Path -eq ".github/workflows/version-policy.yml") {
+    if ($spec.Path -in @(".github/workflows/version-policy.yml", ".github/workflows/pr-policy.yml")) {
         $events = [regex]::Match($workflowText, '(?m)^on:\s*\r?\n(?:^[ \t]+.*\r?\n|^\r?\n)*').Value
         $prEvents = [regex]::Match($events, '(?m)^  pull_request:\s*\r?\n    types: *\[([^\]]+)\]').Groups[1].Value -split ', *'
-        if ($prEvents -notcontains "opened" -or $prEvents -notcontains "synchronize") {
-            $errors.Add("Version-policy preview must run on PR creation and synchronization.")
+        $prBlock = [regex]::Match($events, '(?m)^  pull_request:\s*\r?\n(?:^    .*\r?\n|^\r?\n)*').Value
+        if ($prEvents -notcontains "opened" -or $prEvents -notcontains "synchronize" -or
+            $prBlock -match '(?m)^    (branches|paths)(-ignore)?:') {
+            $errors.Add("$($spec.Path) must cover PR creation and synchronization without branch or path filters.")
         }
-        if ($events -notmatch '(?m)^  workflow_run:\s*\r?\n    workflows: \[pr-policy\]\s*\r?\n    types: \[completed\]') {
+        if ($spec.Path -eq ".github/workflows/pr-policy.yml" -and $workflowText -cnotmatch '(?m)^name: pr-policy[ \t]*\r?$') {
+            $errors.Add("The upstream workflow must be named pr-policy.")
+        }
+        if ($spec.Path -eq ".github/workflows/version-policy.yml" -and $events -notmatch '(?m)^  workflow_run:\s*\r?\n    workflows: \[pr-policy\]\s*\r?\n    types: \[completed\]') {
             $errors.Add("Version policy requires the default-branch workflow_run after pr-policy.")
         }
     }

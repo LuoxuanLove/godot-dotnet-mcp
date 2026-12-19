@@ -108,6 +108,7 @@ MCP 2025-06-18 is the default target baseline.
 name: pr-policy
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   merge_group:
 jobs:
   pr-target-dev:
@@ -175,11 +176,17 @@ function Invoke-GuardrailScenario {
         Write-GuardrailFixture -RepositoryRoot $repo -RootReadmeText $RootReadmeText -AddonReadmeText $AddonReadmeText -MissingTrackerFact:$MissingTrackerFact -ContradictoryLegacyFacts:$ContradictoryLegacyFacts
         if ($PolicyMutation) {
             $policy = Join-Path $repo ".github/workflows/version-policy.yml"
+            if ($PolicyMutation.StartsWith("upstream-")) {
+                $policy = Join-Path $repo ".github/workflows/pr-policy.yml"
+            }
             $text = Get-Content -LiteralPath $policy -Raw -Encoding UTF8
             switch ($PolicyMutation) {
                 "commented" { $text = $text.Replace("  pull_request:", "  # pull_request:") }
                 "closed" { $text = $text.Replace("[opened, synchronize, reopened, edited, ready_for_review]", "[closed]") }
                 "missing-trusted" { $text = $text.Replace("  workflow_run:", "  # workflow_run:") }
+                "filtered" { $text = $text.Replace("  pull_request:", "  pull_request:`n    paths: [docs/**]") }
+                "upstream-rename" { $text = $text.Replace("name: pr-policy", "name: other") }
+                "upstream-event" { $text = $text.Replace("  pull_request:", "  push:") }
             }
             Write-Utf8NoBom -Path $policy -Text $text
         }
@@ -224,7 +231,7 @@ Use Godot Asset Library installation or prepared installable addon contents.
 "@
 
 Invoke-GuardrailScenario -Name "release-facing README install paths" -RootReadmeText $cleanRootReadme -AddonReadmeText $cleanAddonReadme -ShouldPass $true
-foreach ($mutation in @("commented", "closed", "missing-trusted")) {
+foreach ($mutation in @("commented", "closed", "missing-trusted", "filtered", "upstream-rename", "upstream-event")) {
     Invoke-GuardrailScenario -Name "version policy trigger $mutation" -RootReadmeText $cleanRootReadme -AddonReadmeText $cleanAddonReadme -ShouldPass $false -PolicyMutation $mutation
 }
 Invoke-GuardrailScenario -Name "missing v2.0 tracker MCP fact" -RootReadmeText $cleanRootReadme -AddonReadmeText $cleanAddonReadme -ShouldPass $false -MissingTrackerFact

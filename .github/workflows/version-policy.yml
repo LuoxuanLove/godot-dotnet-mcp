@@ -24,7 +24,7 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && 'version-policy-preview' || 'version-policy' }}
     if: >-
       github.event_name == 'pull_request' ||
-      (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch) ||
+      (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch) ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
        github.event.workflow_run.path == '.github/workflows/pr-policy.yml')
     runs-on: windows-2025
@@ -35,7 +35,8 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_PULL_NUMBER: ${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}
+          EVENT_PULL_NUMBER: ${{ github.event.pull_request.number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}
           POLICY_COMMIT: ${{ github.sha }}
           PREVIEW: ${{ github.event_name == 'pull_request' }}
@@ -44,18 +45,35 @@ jobs:
           REPOSITORY_OWNER: ${{ github.repository_owner }}
         run: |
           $ErrorActionPreference = "Stop"
+          if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch" -and
+              -not [string]::Equals($env:GITHUB_REF, "refs/heads/$env:DEFAULT_BRANCH", [StringComparison]::Ordinal)) {
+            throw "Manual version checks must run from the default branch."
+          }
 
           $pullNumber = $env:EVENT_PULL_NUMBER
           if ([string]::IsNullOrWhiteSpace($pullNumber)) {
             $pullNumber = $env:INPUT_PULL_NUMBER
           }
-          if ([string]::IsNullOrWhiteSpace($pullNumber) -and $env:EXPECTED_HEAD -match '^[0-9a-f]{40}$') {
-            # Fork runs may have no pull_requests in the event payload.
-            $matchesByHead = @(gh api --paginate "repos/$env:REPOSITORY/commits/$env:EXPECTED_HEAD/pulls" --jq '.[] | select(.state == "open") | .number')
+          if ($env:GITHUB_EVENT_NAME -eq "workflow_run") {
+            if ($env:EXPECTED_HEAD -notmatch '^[0-9a-f]{40}$') { throw "Missing upstream head commit." }
+            # A commit may be associated with zero or several PRs. Never guess a base.
+            $candidates = gh api --paginate --slurp "repos/$env:REPOSITORY/commits/$env:EXPECTED_HEAD/pulls" | ConvertFrom-Json
+            $matchesByHead = @(foreach ($page in $candidates) {
+              foreach ($candidate in $page) {
+                if ($candidate.state -eq "open" -and $candidate.head.sha -eq $env:EXPECTED_HEAD) {
+                  $candidate.number
+                }
+              }
+            })
             if ($LASTEXITCODE -ne 0 -or $matchesByHead.Count -ne 1) {
               throw "Cannot identify a unique open PR. Dispatch version-policy with the PR number."
             }
             $pullNumber = $matchesByHead[0]
+            $event = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
+            $associated = @($event.workflow_run.pull_requests | Where-Object { $_.head.sha -eq $env:EXPECTED_HEAD })
+            if ($associated.Count -gt 1 -or ($associated.Count -eq 1 -and $associated[0].number -ne $pullNumber)) {
+              throw "Ambiguous upstream PR association. Dispatch version-policy with the PR number."
+            }
           }
           if ($pullNumber -notmatch '^[1-9][0-9]*$') {
             throw "Unable to determine pull request number."
