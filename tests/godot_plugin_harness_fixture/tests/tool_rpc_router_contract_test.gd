@@ -424,6 +424,15 @@ class SlowToolLoader:
 		return {"success": true, "data": {"completed": true}}
 
 
+class LateSynchronousLoader:
+	extends FakeToolLoader
+
+	func execute_tool_async(_category: String, _tool_name: String, _arguments: Dictionary) -> Dictionary:
+		# Simulate an indivisible editor operation that finishes after the deadline.
+		OS.delay_msec(120)
+		return {"success": true}
+
+
 class PlainActivityToolLoader:
 	extends FakeToolLoader
 
@@ -993,10 +1002,12 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	slow_callbacks.loader.completed = false
 	slow_router.set("_editor_automation_stale_timeout_ms", 50)
 	var timed_editor: Dictionary = await slow_router.build_tool_call_result_async({"name": "system_editor_state"})
-	if _tool_result_payload(timed_editor).get("data", {}).get("error_type") != "tool_call_timeout":
+	if not timed_editor.get("isError", false) or _tool_result_payload(timed_editor).get("data", {}).get("error_type") != "tool_call_timeout":
 		return _failure("Editor automation should honor the RPC deadline.")
-	var overlap: Dictionary = await slow_router.build_tool_call_result_async({"name": "system_editor_state"})
-	if _tool_result_payload(overlap).get("data", {}).get("error_type") != "editor_automation_busy":
+	var other_router = ToolRpcRouterScript.new()
+	other_router.configure(slow_context)
+	var overlap: Dictionary = await other_router.build_tool_call_result_async({"name": "system_editor_state"})
+	if not overlap.get("isError", false) or _tool_result_payload(overlap).get("data", {}).get("error_type") != "editor_automation_busy":
 		return _failure("A timed-out editor task must retain the guard while it is still running.")
 	for _index in range(60):
 		if slow_callbacks.loader.completed:
@@ -1004,6 +1015,15 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		await _tree.process_frame
 	if not slow_callbacks.loader.completed or slow_router.get("_active_editor_automation_token") != 0:
 		return _failure("A late editor completion should release its own guard.")
+	var next_guard: Dictionary = other_router.call("_begin_editor_automation_call", "system_editor_state")
+	if not next_guard.get("acquired", false):
+		return _failure("A second transport should regain access after the editor task finishes.")
+	other_router.call("_end_editor_automation_call", next_guard)
+	slow_callbacks.loader = LateSynchronousLoader.new()
+	var late: Dictionary = await other_router.build_tool_call_result_async({"name": "system_editor_state"})
+	if not late.get("isError", false) or _tool_result_payload(late).get("data", {}).get("error_type") != "tool_call_timeout":
+		return _failure("Completion after the deadline must not return a successful editor result.")
+	other_router.dispose()
 	slow_router.dispose()
 
 	var prune_router = ToolRpcRouterScript.new()
