@@ -12,27 +12,52 @@ static var _record_prefix := RegEx.create_from_string("^(?:SCRIPT |USER )?(?:ERR
 
 static func redact_assignment(text: String) -> String:
 	text = _userinfo.sub(text, "$1" + REDACTED + "@", true)
-	text = _bearer.sub(text, "Bearer " + REDACTED, true)
 	var match_result := _assignment.search(text)
+	while match_result != null and _parser_token(text, match_result):
+		match_result = _assignment.search(text, match_result.get_end())
 	if match_result != null:
 		text = text.left(match_result.get_start()) + REDACTED
-	return text
+	return _bearer.sub(text, "Bearer " + REDACTED, true)
+
+
+static func _parser_token(text: String, found: RegExMatch) -> bool:
+	return found.get_string().to_lower().begins_with("token:") and text.left(found.get_start()).to_lower().ends_with("unexpected ")
 
 
 static func editor_lines(text: String) -> PackedStringArray:
 	var lines := text.split("\n")
 	var quote := ""
+	var pending := false
+	var last_quote := {}
 	for index in range(lines.size()):
 		var line := lines[index]
-		# A new diagnostic prefix starts a fresh record even after an unmatched quote.
 		var start := 0
-		if not quote.is_empty() and _record_prefix.search(line.strip_edges()) == null:
+		if pending:
 			lines[index] = REDACTED
-			var closing := _closing_quote(line, quote, 0)
+			var value := line.strip_edges()
+			if value.is_empty():
+				continue
+			pending = false
+			if value[0] in ["\"", "'"]:
+				quote = value[0]
+				start = line.find(quote) + 1
+		# Resynchronize on diagnostics only if the quoted value never closes.
+		if not quote.is_empty() and start == 0 and _record_prefix.search(line.strip_edges()) != null:
+			if not last_quote.has(quote):
+				last_quote[quote] = -1
+				for tail in range(lines.size() - 1, index - 1, -1):
+					if _closing_quote(lines[tail], quote, 0) >= 0:
+						last_quote[quote] = tail
+						break
+			if last_quote[quote] < index:
+				quote = ""
+		if not quote.is_empty():
+			lines[index] = REDACTED
+			var closing := _closing_quote(line, quote, start)
 			if closing < 0:
 				continue
 			start = closing + 1
-		else:
+		elif lines[index] != REDACTED:
 			lines[index] = redact_assignment(line)
 		quote = ""
 		while start < line.length():
@@ -40,8 +65,11 @@ static func editor_lines(text: String) -> PackedStringArray:
 			if opening == null:
 				break
 			start = opening.get_end()
+			if _parser_token(line, opening):
+				continue
 			var delimiter := opening.get_string(1)
 			if delimiter.is_empty():
+				pending = start == line.length()
 				continue
 			var closing := _closing_quote(line, delimiter, start)
 			if closing < 0:
