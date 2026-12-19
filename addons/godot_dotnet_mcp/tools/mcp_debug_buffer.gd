@@ -4,39 +4,37 @@ class_name MCPDebugBuffer
 
 const MAX_EVENTS := 200
 const REDACTED := "[redacted]"
-const MAX_CREDENTIAL_CONTINUATIONS := 8
-static var _assignment := RegEx.create_from_string("(?i)(?<![a-z0-9_.-])(?:(?:access|refresh)[_.-]?token|client[_.-]?secret|(?:x[_.-]?)?api[_.-]?key|private[_.-]?key|password|token|secret|credential|authorization)(?:\\\\*[\"'])?\\s*[:=]\\s*([\"']?)")
+static var _assignment := RegEx.create_from_string("(?i)(?<![a-z0-9])(?:(?:access|refresh)[_.-]?token|client[_.-]?secret|(?:x[_.-]?)?api[_.-]?key|private[_.-]?key|password|token|secret|credential|authorization)(?:\\\\*[\"'])?\\s*[:=]\\s*([\"']?)")
+static var _userinfo := RegEx.create_from_string("(?i)([a-z][a-z0-9+.\\-]*://)[^\\s/?#]*@")
+static var _bearer := RegEx.create_from_string("(?i)\\bbearer\\s+[^\\s,;]+")
 static var _record_prefix := RegEx.create_from_string("^(?:SCRIPT |USER )?(?:ERROR|WARNING):|^Parse Error:|^Invalid\\b")
 
 
 static func redact_assignment(text: String) -> String:
 	var match_result := _assignment.search(text)
-	if match_result == null:
-		return text
-	return text.left(match_result.get_start()) + REDACTED
+	if match_result != null:
+		text = text.left(match_result.get_start()) + REDACTED
+	text = _userinfo.sub(text, "$1" + REDACTED + "@", true)
+	return _bearer.sub(text, "Bearer " + REDACTED, true)
 
 
 static func editor_lines(text: String) -> PackedStringArray:
 	var lines := text.split("\n")
 	var quote := ""
-	var remaining := 0
 	for index in range(lines.size()):
 		var line := lines[index]
-		if remaining > 0 and _record_prefix.search(line.strip_edges()) == null:
+		# A new diagnostic prefix starts a fresh record even after an unmatched quote.
+		if not quote.is_empty() and _record_prefix.search(line.strip_edges()) == null:
 			lines[index] = REDACTED
-			remaining -= 1
 			if _has_closing_quote(line, quote, 0):
-				remaining = 0
+				quote = ""
 			continue
-		remaining = 0
-		var field := _assignment.search(line)
-		if field == null:
-			continue
-		lines[index] = line.left(field.get_start()) + REDACTED
+		quote = ""
+		lines[index] = redact_assignment(line)
 		for opening in _assignment.search_all(line):
-			quote = opening.get_string(1)
-			if not quote.is_empty() and not _has_closing_quote(line, quote, opening.get_end()):
-				remaining = MAX_CREDENTIAL_CONTINUATIONS
+			var delimiter := opening.get_string(1)
+			if not delimiter.is_empty() and not _has_closing_quote(line, delimiter, opening.get_end()):
+				quote = delimiter
 				break
 	return lines
 

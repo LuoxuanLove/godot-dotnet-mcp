@@ -98,6 +98,9 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	label.text += "\nWARNING: " + JSON.stringify({"message": JSON.stringify({"api.key": "private-tail"})})
 	label.text += "\nERROR: " + JSON.stringify({"message": "Unexpected token \"foo\" on line 42"})
 	label.text += "\nprivate.key='private-tail\nWARNING: next record"
+	label.text += "\nWARNING: BUILD_TOKEN=private-tail\nERROR: DB_PASSWORD=private-tail"
+	label.text += "\nWARNING: auth failed Bearer private-tail\nERROR: https://demo:private-tail@host.invalid/path"
+	label.text += "\nprivate_key=\"first\n" + "continuation\n".repeat(8) + "private-tail\"\nLast safe message"
 	output.add_child(label)
 	_tree.root.add_child(output)
 	var first_read := await _read_json_resource(EDITOR_LOG_OUTPUT_URI, 901)
@@ -105,14 +108,14 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var diagnosis: Dictionary = await _json_rpc("tools/call", {"name": "system_runtime_diagnose", "arguments": {"include_gd_errors": true, "include_compile_errors": false}}, 904)
 	output.free()
 	var lines: Array = first_read.get("payload", {}).get("lines", [])
-	if JSON.stringify([lines, error_read]).contains("private-tail") or not lines.has("Other message"):
+	if JSON.stringify([lines, error_read]).contains("private-tail") or not lines.has("Other message") or not lines.has("Last safe message"):
 		return _failure("Quoted credentials must be masked through their closing quote.")
 	if not first_read.get("payload", {}).get("available", false) or not lines.has("Contract output"):
 		return _failure("A first log resource read must initialize the loader and return Output lines.")
 	var rendered := JSON.stringify(diagnosis)
 	if rendered.contains("private-tail") or not rendered.contains("Unexpected token") or not rendered.contains("next record"):
 		return _failure("Runtime diagnosis must mask credentials without swallowing ordinary parser errors.")
-	if error_read.get("payload", {}).get("error_count", 0) != 5:
+	if error_read.get("payload", {}).get("error_count", 0) != 9:
 		return _failure("The errors resource must execute get_errors with warnings enabled.")
 
 	var initialize_response: Dictionary = await _json_rpc("initialize", {}, 1)
