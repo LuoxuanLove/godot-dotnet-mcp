@@ -1,0 +1,21 @@
+tests/godot_plugin_harness_fixture/tests/mcp_resources_prompts_contract_test.gd
+  s_8f17038b33b01e::t_9e425cf9c90b54 115,136
+addons/godot_dotnet_mcp/tools/mcp_debug_buffer.gd
+  s_8f17038b33b01e::t_9e425cf9c90b54 48-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e7928d16cb5bda253d3e0c503c3daea453d69e00",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
