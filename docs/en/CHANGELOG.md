@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Internal
 
+- Fixed Windows PowerShell 5.1 misreading localized changelog paths during release validation.
 - Run up to 45 required headless cases per process. Each batch gets a separate 120-second timeout. Isolated cases and editor probes still run individually.
 
 ## [2.0.0] - 2026-07-04

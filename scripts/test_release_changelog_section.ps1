@@ -5,6 +5,13 @@ $ErrorActionPreference = "Stop"
 $scriptRoot = Split-Path -Parent $PSScriptRoot
 $validatorPath = Join-Path $scriptRoot "scripts\validate_release_changelog_section.ps1"
 
+# Windows PowerShell 5.1 needs a BOM to decode the default localized paths.
+$validatorBytes = [System.IO.File]::ReadAllBytes($validatorPath)
+if ($validatorBytes.Length -lt 3 -or $validatorBytes[0] -ne 0xEF -or
+    $validatorBytes[1] -ne 0xBB -or $validatorBytes[2] -ne 0xBF) {
+    throw "The release changelog validator must use UTF-8 with BOM."
+}
+
 function Write-Utf8NoBom {
     param(
         [Parameter(Mandatory = $true)]
