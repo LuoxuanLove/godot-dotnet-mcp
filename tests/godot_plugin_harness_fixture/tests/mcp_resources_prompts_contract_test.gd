@@ -117,6 +117,7 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	label.text += "\npassword=\"first\nInvalid token='sample'\nInvalid private-tail\""
 	label.text += "\nprivate_key=\"unfinished\nWARNING: token=sample password=\"second\nInvalid private-tail\""
 	label.text += "\npassword=\"first\nInvalid private-tail\nend token=\""
+	label.text += "\npassword=\"first\nERROR: {\"message\":\"Embedded failure\"}\nInvalid private-tail\""
 	output.add_child(label)
 	_tree.root.add_child(output)
 	var first_read := await _read_json_resource(EDITOR_LOG_OUTPUT_URI, 901)
@@ -141,9 +142,11 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("A new credential warning should preserve only its severity.")
 	var buffer := preload("res://addons/godot_dotnet_mcp/tools/mcp_debug_buffer.gd")
 	var recovered := buffer.editor_lines("private_key=\"unfinished\nWARNING: next record\nERROR: {\"message\":\"Missing node\"}")
-	if not recovered.has("WARNING: next record") or not recovered[2].contains("Missing node"):
+	if recovered.size() != 3 or not recovered.has("WARNING: next record") or not recovered[2].contains("Missing node"):
 		return _failure("A separate JSON diagnostic cannot close a truncated credential.")
-	if error_read.get("payload", {}).get("error_count", 0) != 19:
+	if not rendered.contains("Embedded failure") or not JSON.stringify(error_read).contains("Embedded failure"):
+		return _failure("Structured errors inside a quoted span should survive redaction.")
+	if error_read.get("payload", {}).get("error_count", 0) != 20:
 		return _failure("The errors resource must execute get_errors with warnings enabled.")
 
 	var initialize_response: Dictionary = await _json_rpc("initialize", {}, 1)

@@ -46,6 +46,9 @@ static func editor_lines(text: String) -> PackedStringArray:
 		var masked_record := false
 		if new_record:
 			pending = false
+			if not quote.is_empty() and _structured_record(line, marker):
+				lines[index] = redact_assignment(line)
+				continue
 			# The next assignment owns its opening delimiter, even after a truncated record.
 			if not quote.is_empty():
 				var end := _closing_quote(line, quote, 0)
@@ -109,15 +112,18 @@ static func editor_lines(text: String) -> PackedStringArray:
 	return lines
 
 
+static func _structured_record(line: String, marker: RegExMatch) -> bool:
+	var payload := line.strip_edges().substr(marker.get_end()).strip_edges()
+	return payload.begins_with("{") and payload.ends_with("}") and JSON.new().parse(payload) == OK
+
+
 static func _has_free_delimiter(line: String, quote: String) -> bool:
 	if not line.contains(quote):
 		return false
 	var record := line.strip_edges()
 	var marker := _record_prefix.search(record)
-	if marker != null:
-		var payload := record.substr(marker.get_end()).strip_edges()
-		if payload.begins_with("{") and payload.ends_with("}") and JSON.new().parse(payload) == OK:
-			return false
+	if marker != null and _structured_record(line, marker):
+		return false
 	var cursor := 0
 	for assignment in _assignment.search_all(line):
 		if assignment.get_start() < cursor or assignment.get_string(1) != quote:
@@ -128,7 +134,7 @@ static func _has_free_delimiter(line: String, quote: String) -> bool:
 		var closing := _closing_quote(line, quote, opening + 1)
 		if closing < 0:
 			# At EOF this may be the only closing delimiter of a previous value.
-			return true
+			return marker == null
 		cursor = closing + 1
 	return _closing_quote(line, quote, cursor) >= 0
 
