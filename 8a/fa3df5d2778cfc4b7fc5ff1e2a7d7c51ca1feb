@@ -1,0 +1,41 @@
+addons/godot_dotnet_mcp/plugin/runtime/mcp_tool_rpc_router.gd
+  s_8f17038b33b01e::t_8357c272ef8380 359-360
+  s_8f17038b33b01e::t_c37b6cc06d59cd 496-501
+addons/godot_dotnet_mcp/tools/core/tool_loader_catalog_projection_service.gd
+  s_8f17038b33b01e::t_c37b6cc06d59cd 28,31-32,38-40,42
+addons/godot_dotnet_mcp/plugin/runtime/mcp_tool_loader_supervisor.gd
+  s_8f17038b33b01e::t_8357c272ef8380 175-176
+addons/godot_dotnet_mcp/tools/core/tool_loader.gd
+  s_8f17038b33b01e::t_c37b6cc06d59cd 245,248-250,257
+  s_8f17038b33b01e::t_a7bf24c0a2a90e 240,243-244
+  s_8f17038b33b01e::t_8357c272ef8380 238,241-242,246-247,252,255
+  s_8f17038b33b01e::t_a751076988e762 251
+docs/en/CHANGELOG.md
+  s_8f17038b33b01e::t_e98c9ef4e8fcec 26
+docs/zh-CN/变更日志.md
+  s_8f17038b33b01e::t_e98c9ef4e8fcec 27
+docs/ja/変更履歴.md
+  s_8f17038b33b01e::t_e98c9ef4e8fcec 26
+tests/godot_plugin_harness_fixture/tests/tool_loader_contract_test.gd
+  s_8f17038b33b01e::t_c37b6cc06d59cd 131-136,512-513
+  s_8f17038b33b01e::t_8357c272ef8380 510
+  s_8f17038b33b01e::t_a7bf24c0a2a90e 511
+docs/ko/변경-로그.md
+  s_8f17038b33b01e::t_e98c9ef4e8fcec 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8afa3df5d2778cfc4b7fc5ff1e2a7d7c51ca1feb",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
