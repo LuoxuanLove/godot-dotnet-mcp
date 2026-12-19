@@ -48,13 +48,20 @@ static func editor_lines(text: String) -> PackedStringArray:
 			pending = false
 			# The next assignment owns its opening delimiter, even after a truncated record.
 			if not quote.is_empty():
-				var assignment := _assignment.search(line)
 				var end := _closing_quote(line, quote, 0)
-				if assignment != null and not assignment.get_string(1).is_empty() and (end < 0 or assignment.get_start() < end):
+				for assignment in _assignment.search_all(line):
+					if end >= 0 and assignment.get_start() >= end:
+						break
+					var delimiter := assignment.get_string(1)
+					if delimiter.is_empty():
+						continue
+					if delimiter != quote and _closing_quote(line, delimiter, assignment.get_end()) >= 0:
+						continue
 					# The prefix might still contain part of the old secret.
 					lines[index] = marker.get_string() + " " + REDACTED
 					masked_record = true
 					quote = ""
+					break
 		if pending:
 			lines[index] = REDACTED
 			var value := line.strip_edges()
@@ -69,7 +76,7 @@ static func editor_lines(text: String) -> PackedStringArray:
 			if not last_quote.has(quote):
 				last_quote[quote] = -1
 				for tail in range(lines.size() - 1, index - 1, -1):
-					if _closing_quote(lines[tail], quote, 0) >= 0:
+					if _has_free_delimiter(lines[tail], quote):
 						last_quote[quote] = tail
 						break
 			if last_quote[quote] < index:
@@ -100,6 +107,23 @@ static func editor_lines(text: String) -> PackedStringArray:
 				break
 			start = closing + 1
 	return lines
+
+
+static func _has_free_delimiter(line: String, quote: String) -> bool:
+	if not line.contains(quote):
+		return false
+	var cursor := 0
+	for assignment in _assignment.search_all(line):
+		if assignment.get_start() < cursor or assignment.get_string(1) != quote:
+			continue
+		var opening := assignment.get_end() - 1
+		if _closing_quote(line, quote, cursor) < opening:
+			return true
+		var closing := _closing_quote(line, quote, opening + 1)
+		if closing < 0:
+			return false
+		cursor = closing + 1
+	return _closing_quote(line, quote, cursor) >= 0
 
 
 static func _closing_quote(line: String, quote: String, start: int) -> int:
