@@ -116,6 +116,7 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	label.text += "\npassword=\"first\nInvalid token=sample\nInvalid private-tail\""
 	label.text += "\npassword=\"first\nInvalid token='sample'\nInvalid private-tail\""
 	label.text += "\nprivate_key=\"unfinished\nWARNING: token=sample password=\"second\nInvalid private-tail\""
+	label.text += "\npassword=\"first\nInvalid private-tail\nend token=\""
 	output.add_child(label)
 	_tree.root.add_child(output)
 	var first_read := await _read_json_resource(EDITOR_LOG_OUTPUT_URI, 901)
@@ -138,6 +139,10 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("Parser diagnostics inside JSON messages must retain locations.")
 	if not lines.has("WARNING: [redacted]"):
 		return _failure("A new credential warning should preserve only its severity.")
+	var buffer := preload("res://addons/godot_dotnet_mcp/tools/mcp_debug_buffer.gd")
+	var recovered := buffer.editor_lines("private_key=\"unfinished\nWARNING: next record\nERROR: {\"message\":\"Missing node\"}")
+	if not recovered.has("WARNING: next record") or not recovered[2].contains("Missing node"):
+		return _failure("A separate JSON diagnostic cannot close a truncated credential.")
 	if error_read.get("payload", {}).get("error_count", 0) != 19:
 		return _failure("The errors resource must execute get_errors with warnings enabled.")
 

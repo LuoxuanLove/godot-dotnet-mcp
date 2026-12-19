@@ -112,6 +112,12 @@ static func editor_lines(text: String) -> PackedStringArray:
 static func _has_free_delimiter(line: String, quote: String) -> bool:
 	if not line.contains(quote):
 		return false
+	var record := line.strip_edges()
+	var marker := _record_prefix.search(record)
+	if marker != null:
+		var payload := record.substr(marker.get_end()).strip_edges()
+		if payload.begins_with("{") and payload.ends_with("}") and JSON.new().parse(payload) == OK:
+			return false
 	var cursor := 0
 	for assignment in _assignment.search_all(line):
 		if assignment.get_start() < cursor or assignment.get_string(1) != quote:
@@ -121,7 +127,8 @@ static func _has_free_delimiter(line: String, quote: String) -> bool:
 			return true
 		var closing := _closing_quote(line, quote, opening + 1)
 		if closing < 0:
-			return false
+			# At EOF this may be the only closing delimiter of a previous value.
+			return true
 		cursor = closing + 1
 	return _closing_quote(line, quote, cursor) >= 0
 
