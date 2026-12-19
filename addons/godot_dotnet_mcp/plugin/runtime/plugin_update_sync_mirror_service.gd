@@ -2,6 +2,7 @@
 extends RefCounted
 class_name PluginUpdateSyncMirrorService
 
+const FileTransaction = preload("res://addons/godot_dotnet_mcp/plugin/config/file_write_transaction.gd")
 const UPDATE_SYNC_ADDON_PREFIX := "addons/godot_dotnet_mcp/"
 const UPDATE_SYNC_STALE_ADDON_FILES := [
 	"tools/animation_tools.gd",
@@ -122,20 +123,13 @@ func sync_archive_to_addon(archive_path: String, addon_root_path: String) -> Dic
 		if not bool(backup_result.get("success", false)):
 			reader.close()
 			return _sync_error_after_rollback(str(backup_result.get("error", "Failed to prepare rollback state for %s." % target_path)), rollback_state)
-		var output := FileAccess.open(target_path, FileAccess.WRITE)
-		if output == null:
+		var write_result := _replace_verified(target_path, content, rollback_state[target_path])
+		if not write_result.success:
 			if not rollback_state[target_path].has("written"):
 				rollback_state.erase(target_path)
 			reader.close()
-			return _sync_error_after_rollback("Failed to write %s: %s" % [target_path, FileAccess.get_open_error()], rollback_state)
-		output.store_buffer(content)
-		output.close()
+			return _sync_error_after_rollback(write_result.error, rollback_state)
 		rollback_state[target_path]["written"] = content
-		var verify = FileAccess.get_file_as_bytes(target_path)
-		var verify_error := FileAccess.get_open_error()
-		if verify != content or verify_error != OK:
-			reader.close()
-			return _sync_error_after_rollback("Failed to verify written update file %s: %s" % [target_path, verify_error], rollback_state)
 		written += 1
 	reader.close()
 	var mirror_result := delete_stale_paths(addon_root, expected_files)
@@ -154,6 +148,43 @@ func sync_archive_to_addon(archive_path: String, addon_root_path: String) -> Dic
 		"deleted_dirs": int(mirror_result.get("deleted_dirs", 0)),
 		"skipped_links": int(mirror_result.get("skipped_links", 0))
 	}
+
+
+func _matches_snapshot(path: String, snapshot: Dictionary) -> bool:
+	if not _valid_project_path(path) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(path)):
+		return false
+	if not FileAccess.file_exists(path):
+		return not snapshot.existed and not snapshot.has("written")
+	if not snapshot.existed and not snapshot.has("written"):
+		return false
+	var bytes := FileAccess.get_file_as_bytes(path)
+	return FileAccess.get_open_error() == OK and bytes == snapshot.get("written", snapshot.content)
+
+
+func _store_candidate(file: FileAccess, content: PackedByteArray) -> void:
+	file.store_buffer(content)
+
+
+func _replace_verified(path: String, content: PackedByteArray, snapshot: Dictionary) -> Dictionary:
+	var temp := FileTransaction.build_sidecar_path(path, "tmp")
+	if not _valid_project_path(temp) or FileAccess.file_exists(temp):
+		return {"success": false, "error": tr("Unsafe temporary update path: %s") % temp}
+	var output := FileAccess.open(temp, FileAccess.WRITE)
+	if output == null:
+		return {"success": false, "error": tr("Failed to stage update file: %s") % path}
+	_store_candidate(output, content)
+	output.close()
+	var verify := FileAccess.get_file_as_bytes(temp)
+	var verify_error := FileAccess.get_open_error()
+	var absolute_temp := ProjectSettings.globalize_path(temp)
+	if verify_error != OK or verify != content or not _matches_snapshot(path, snapshot):
+		DirAccess.remove_absolute(absolute_temp)
+		return {"success": false, "error": tr("Update verification failed or destination changed: %s") % path}
+	var replace_error := DirAccess.rename_absolute(absolute_temp, ProjectSettings.globalize_path(path))
+	if replace_error != OK:
+		DirAccess.remove_absolute(absolute_temp)
+		return {"success": false, "error": tr("Failed to replace update file: %s") % path}
+	return {"success": true}
 
 
 func cleanup_stale_addon_files(addon_root_path: String) -> Dictionary:
@@ -475,7 +506,7 @@ func _delete_stale_paths_recursive(addon_root: String, relative_dir: String, exp
 		var backup := _remember_rollback_state(removed, stale_path)
 		if not backup.success:
 			return backup
-		if not removed[stale_path].existed or removed[stale_path].was_directory or not _valid_project_path(stale_path):
+		if not removed[stale_path].existed or not _matches_snapshot(stale_path, removed[stale_path]):
 			removed.erase(stale_path)
 			return {"success": false, "error": tr("Stale file changed during cleanup: %s") % stale_file}
 		var remove_file_error := DirAccess.remove_absolute(ProjectSettings.globalize_path(stale_path))

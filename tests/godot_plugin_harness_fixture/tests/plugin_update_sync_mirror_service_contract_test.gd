@@ -12,6 +12,10 @@ class MirrorProbe:
 	var backups := 0
 	var fail_listing := false
 	var recreate := ""
+	var change_after_backup := false
+
+	func _store_candidate(file: FileAccess, content: PackedByteArray) -> void:
+		file.store_buffer(content.slice(0, 1))
 
 	func _begin_listing(dir: DirAccess) -> Error:
 		if fail_listing and dir.get_current_dir().ends_with("/child"):
@@ -29,13 +33,32 @@ class MirrorProbe:
 		backups += 1
 		if backups == 2:
 			return {"success": false, "error": "Simulated backup failure"}
-		return super._remember_rollback_state(state, path)
+		var result := super._remember_rollback_state(state, path)
+		if change_after_backup:
+			var writer := FileAccess.open(path, FileAccess.WRITE)
+			writer.store_string("edited after backup")
+			writer.close()
+		return result
 
 
 func run_case(_tree: SceneTree) -> Dictionary:
 	var service = PluginUpdateSyncMirrorServiceScript.new()
 	var probe := MirrorProbe.new()
 	var root := "res://tests_tmp/plugin_update_sync_mirror_service_contract"
+	var short_file := root.path_join("short.txt")
+	_write_text(short_file, "original")
+	var snapshot := {}
+	service._remember_rollback_state(snapshot, short_file)
+	var short_write := probe._replace_verified(short_file, "replacement".to_utf8_buffer(), snapshot[short_file])
+	if short_write.success or FileAccess.get_file_as_string(short_file) != "original":
+		return _failure("A short staged write must leave the destination intact.")
+	probe.change_after_backup = true
+	var changed := probe.delete_stale_paths(root, {})
+	if changed.success or FileAccess.get_file_as_string(short_file) != "edited after backup":
+		return _failure("An intervening edit must block stale removal.")
+	probe.change_after_backup = false
+	probe.backups = 0
+	_remove_tree(root)
 	probe.linked = root.path_join("addons")
 	var nested := probe.linked.path_join("godot_dotnet_mcp")
 	if not probe.is_path_or_ancestor_link(nested, "plugin.cfg") or probe.delete_stale_paths(nested, {}).success:
