@@ -2051,7 +2051,7 @@ func _wait_for_runtime_log_marker(success_markers: Array[String], failure_marker
 		if tree == null:
 			break
 		if _marker_run_ended and (recent_events.size() < log_tail or cursor_event_id >= _marker_final_event_id):
-			return {"status": "cancelled"}
+			break
 		if recent_events.size() >= log_tail:
 			await tree.process_frame
 			continue

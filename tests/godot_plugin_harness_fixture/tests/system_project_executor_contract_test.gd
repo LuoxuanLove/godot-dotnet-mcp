@@ -848,6 +848,14 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	})
 	if not short_result.success or short_bridge.scene_run_actions != ["play_main"]:
 		return _failure("A naturally ended scene must retain its last marker without stopping a replacement.")
+	short_run.call_deferred("record_marker_run_end", 2)
+	var unmatched: Dictionary = await short_run.execute_async("project_lifecycle", {
+		"action": "start", "success_markers": ["UNSEEN"], "timeout_ms": 500, "poll_interval_ms": 15
+	})
+	if unmatched.success or unmatched.data.error_code != "run_log_marker_timeout" or unmatched.data.validation.status != "timeout":
+		return _failure("Natural exit without a match must preserve the structured timeout result.")
+	if not unmatched.data.stop_result.data.already_stopped or short_bridge.scene_run_actions != ["play_main", "play_main"]:
+		return _failure("An unmatched, finished scene must report its exit without issuing another stop.")
 	var timed_owner = SystemProjectExecutorScript.new()
 	var timed_bridge := FakeBridge.new(FakeToolLoader.new())
 	timed_owner.bridge = timed_bridge
