@@ -112,8 +112,32 @@ internal static class Program
         if (!string.IsNullOrWhiteSpace(responseJsonFile))
         {
             var resolved = ResolveResponseJsonFile(responseJsonFile!);
-            Directory.CreateDirectory(Path.GetDirectoryName(resolved)!);
-            File.WriteAllText(resolved, json);
+            var directory = Path.GetDirectoryName(resolved)!;
+            Directory.CreateDirectory(directory);
+            ResolveResponseJsonFile(responseJsonFile);
+            // Publish by rename so a late change to the leaf cannot redirect the write.
+            var staged = Path.Combine(directory, $".{Guid.NewGuid():N}.tmp");
+            var created = false;
+            try
+            {
+                using (var stream = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    created = true;
+                    using var writer = new StreamWriter(stream);
+                    writer.Write(json);
+                }
+
+                ResolveResponseJsonFile(responseJsonFile);
+                File.Move(staged, resolved, overwrite: true);
+                created = false;
+            }
+            finally
+            {
+                if (created)
+                {
+                    File.Delete(staged);
+                }
+            }
             return;
         }
 
@@ -163,8 +187,7 @@ internal static class Program
             throw new ArgumentException("--response-json-file must include a parent directory.");
         }
 
-        if (WorkspacePathResolver.ResolvedPathUsesReparsePointSegment(allowedRoot, parent)
-            || (File.Exists(resolved) && WorkspacePathResolver.ResolvedPathUsesReparsePointSegment(allowedRoot, resolved)))
+        if (WorkspacePathResolver.ResolvedPathUsesReparsePointSegment(allowedRoot, resolved))
         {
             throw new UnauthorizedAccessException("response_json_file_reparse_point: --response-json-file must not traverse symlink, junction, or reparse-point segments.");
         }

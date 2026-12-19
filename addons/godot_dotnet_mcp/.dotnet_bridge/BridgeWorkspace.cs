@@ -295,11 +295,6 @@ internal static class WorkspacePathResolver
             }
 
             currentPath = Path.Combine(currentPath, segment);
-            if (!File.Exists(currentPath) && !Directory.Exists(currentPath))
-            {
-                return false;
-            }
-
             if (IsReparsePoint(currentPath))
             {
                 return true;
@@ -314,6 +309,14 @@ internal static class WorkspacePathResolver
         try
         {
             return (File.GetAttributes(path) & FileAttributes.ReparsePoint) == FileAttributes.ReparsePoint;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return false;
         }
         catch (IOException)
         {

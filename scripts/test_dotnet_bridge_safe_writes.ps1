@@ -176,6 +176,29 @@ try {
 
     $junctionTarget = Join-Path $outsideRoot "junction-target"
     New-Item -ItemType Directory -Path $junctionTarget | Out-Null
+    $danglingResponse = Join-Path $stageRoot "dangling.json"
+    $missingTarget = Join-Path $outsideRoot "missing.json"
+    $linkCreated = $false
+    try {
+        New-Item -ItemType SymbolicLink -Path $danglingResponse -Target $missingTarget -ErrorAction Stop | Out-Null
+        $linkCreated = $true
+    }
+    catch {
+        Write-Host "Skipping dangling response link fixture: $($_.Exception.Message)"
+    }
+    if ($linkCreated) {
+        $linkOutput = & $bridgeExe --response-json-file $danglingResponse --capabilities
+        if ($LASTEXITCODE -eq 0 -or ($linkOutput | Out-String) -notmatch "response_json_file_reparse_point" -or (Test-Path -LiteralPath $missingTarget)) {
+            throw "A dangling response link must be rejected before writing."
+        }
+    }
+    $nestedResponse = Join-Path $stageRoot "new-directory/response.json"
+    foreach ($attempt in 1..2) {
+        & $bridgeExe --response-json-file $nestedResponse --capabilities
+        if ($LASTEXITCODE -ne 0 -or -not (Get-Content -LiteralPath $nestedResponse -Raw -Encoding UTF8 | ConvertFrom-Json).success) {
+            throw "Creating or replacing an ordinary response file failed."
+        }
+    }
     $junctionScriptPath = Join-Path $junctionTarget "JunctionTarget.cs"
     [System.IO.File]::WriteAllText(
         $junctionScriptPath,
