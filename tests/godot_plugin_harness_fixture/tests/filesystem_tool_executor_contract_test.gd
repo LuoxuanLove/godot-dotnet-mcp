@@ -300,6 +300,11 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("Filesystem executor should reject protected plugin writes case-insensitively.")
 
 	var probe := ConcurrentEditProbe.new()
+	var append_path := TEMP_ROOT.path_join("unicode.txt")
+	for expected in [1, 2]:
+		var appended: Dictionary = executor.execute("file_write", {"action": "append", "path": append_path, "content": "猫"})
+		if appended.get("data", {}).get("size") != expected or FileAccess.get_file_as_string(append_path) != "猫".repeat(expected):
+			return _failure("New and existing appends must report character counts.")
 	for name in ["one.queue", "two.queue"]:
 		var queued := FileAccess.open(TEMP_ROOT.path_join(name), FileAccess.WRITE)
 		if queued == null:

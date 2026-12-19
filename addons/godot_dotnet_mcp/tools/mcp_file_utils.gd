@@ -92,7 +92,7 @@ func validate_text_file_path(path: String, allow_create: bool = false, context: 
 	var ext_error := _validate_text_extension(normalized, context)
 	if not ext_error.is_empty():
 		return ext_error
-	if FileAccess.file_exists(normalized) and not _looks_like_text_file(normalized, allow_create or for_update, validation):
+	if FileAccess.file_exists(normalized) and not _looks_like_text_file(normalized, allow_create or for_update, validation, for_update):
 		return _text_file_error("%s must be a text file; binary files are not safe for text operations." % context.capitalize(), normalized)
 	if not allow_create and not FileAccess.file_exists(normalized):
 		return _error("File not found: %s" % normalized)
@@ -162,13 +162,14 @@ func _validate_text_extension(path: String, context: String) -> Dictionary:
 	return {}
 
 
-func _looks_like_text_file(path: String, scan_all: bool, validation: Dictionary) -> bool:
+func _looks_like_text_file(path: String, scan_all: bool, validation: Dictionary, keep_source: bool) -> bool:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return false
 	var length := int(file.get_length())
 	var remaining := length if scan_all else mini(length, _TEXT_SAMPLE_BYTES)
 	var digest := HashingContext.new()
+	var source := PackedByteArray()
 	if scan_all and digest.start(HashingContext.HASH_SHA256) != OK:
 		file.close()
 		return false
@@ -178,11 +179,15 @@ func _looks_like_text_file(path: String, scan_all: bool, validation: Dictionary)
 		if chunk.size() != count or chunk.has(0) or (scan_all and digest.update(chunk) != OK):
 			file.close()
 			return false
+		if keep_source:
+			source.append_array(chunk)
 		remaining -= count
 	var unchanged := file.get_length() == length
 	file.close()
 	if scan_all:
 		validation["source_digest"] = digest.finish().hex_encode()
+	if keep_source:
+		validation["source_text"] = source.get_string_from_utf8()
 	return unchanged
 
 

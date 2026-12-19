@@ -603,31 +603,13 @@ func _append_file(path: String, content: String) -> Dictionary:
 	if not bool(path_result.get("success", false)):
 		return path_result
 	path = str(path_result.get("path", ""))
-	var text_path_result := _filesystem_path_utils.validate_text_file_path(path, true, "append_file")
+	var text_path_result := _filesystem_path_utils.validate_text_file_path(path, true, "append_file", true)
 	if not bool(text_path_result.get("success", false)):
 		return text_path_result
 	path = str(text_path_result.get("path", path))
 
-	if not text_path_result.has("source_digest"):
-		return _write_validated_text(path, content, text_path_result)
-	var protected_error := _guard_protected_plugin_write(path)
-	if not protected_error.is_empty():
-		return protected_error
-	var file := FileAccess.open(path, FileAccess.READ_WRITE)
-	if file == null or not _filesystem_path_utils.matches_text_snapshot(path, text_path_result):
-		return _error("Cannot append to changed or inaccessible file: %s" % path)
-	file.seek_end()
-	file.store_string(content)
-	file.flush()
-	var write_error := file.get_error()
-	var size := file.get_length()
-	file.close()
-	if write_error != OK:
-		return _error("Cannot append to file: %s" % path)
-	var fs = _get_filesystem()
-	if fs:
-		fs.scan()
-	return _success({"path": path, "size": size}, "File written")
+	var existing := str(text_path_result.get("source_text", ""))
+	return _write_validated_text(path, existing + content, text_path_result)
 
 
 func _delete_file(path: String) -> Dictionary:
@@ -1020,13 +1002,8 @@ func _find_and_replace(find: String, replace: String, path: String, filter: Stri
 			continue
 		file_path = str(text_path_result.get("path", file_path))
 
-		var file = FileAccess.open(file_path, FileAccess.READ)
-		if not file:
-			continue
-
-		var content = file.get_as_text()
-		file.close()
-
+		var content := str(text_path_result.source_text)
+		text_path_result.erase("source_text")
 		var new_content = content.replace(find, replace)
 		if new_content != content:
 			var protected_error := _guard_protected_plugin_write(file_path)
