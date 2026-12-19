@@ -990,6 +990,20 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		await _tree.process_frame
 	if not (slow_router.get("_retired_tool_call_tasks") as Dictionary).is_empty():
 		return _failure("Tool RPC router should clear retired timeout tasks after their coroutine settles.")
+	slow_callbacks.loader.completed = false
+	slow_router.set("_editor_automation_stale_timeout_ms", 50)
+	var timed_editor: Dictionary = await slow_router.build_tool_call_result_async({"name": "system_editor_state"})
+	if _tool_result_payload(timed_editor).get("data", {}).get("error_type") != "tool_call_timeout":
+		return _failure("Editor automation should honor the RPC deadline.")
+	var overlap: Dictionary = await slow_router.build_tool_call_result_async({"name": "system_editor_state"})
+	if _tool_result_payload(overlap).get("data", {}).get("error_type") != "editor_automation_busy":
+		return _failure("A timed-out editor task must retain the guard while it is still running.")
+	for _index in range(60):
+		if slow_callbacks.loader.completed:
+			break
+		await _tree.process_frame
+	if not slow_callbacks.loader.completed or slow_router.get("_active_editor_automation_token") != 0:
+		return _failure("A late editor completion should release its own guard.")
 	slow_router.dispose()
 
 	var prune_router = ToolRpcRouterScript.new()
