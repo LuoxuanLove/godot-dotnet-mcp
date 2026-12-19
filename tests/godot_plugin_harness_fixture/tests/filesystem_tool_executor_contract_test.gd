@@ -139,6 +139,25 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	if str(binary_write_result.get("error_code", "")) != "project_text_file_required":
 		return _failure("File write binary-extension rejection should include project_text_file_required.")
 
+	var late_binary := TEMP_ROOT.path_join("data/late.dat")
+	var original := "prefix".repeat(12000).to_utf8_buffer()
+	original.append(0)
+	var fixture := FileAccess.open(late_binary, FileAccess.WRITE)
+	if fixture == null:
+		return _failure("Unable to create the late binary fixture.")
+	fixture.store_buffer(original)
+	fixture.close()
+	for operation in ["write", "append"]:
+		var denied: Dictionary = executor.execute("file_write", {"action": operation, "path": late_binary, "content": "changed"})
+		if denied.get("error_code") != "project_text_file_required" or FileAccess.get_file_as_bytes(late_binary) != original:
+			return _failure("Writes must preserve binary data beyond the first chunk.")
+	var skipped: Dictionary = executor.execute("search", {
+		"action": "find_and_replace", "find": "prefix", "replace": "changed",
+		"path": TEMP_ROOT.path_join("data"), "filter": "*.dat", "recursive": false
+	})
+	if not skipped.get("success", false) or skipped.get("data", {}).get("skipped_file_count") != 1 or FileAccess.get_file_as_bytes(late_binary) != original:
+		return _failure("Search and replace must skip files with late binary data.")
+
 	var binary_fixture_path := TEMP_ROOT.path_join("data").path_join("asset.png")
 	var image := Image.create(2, 2, false, Image.FORMAT_RGBA8)
 	image.fill(Color(1.0, 0.0, 0.0, 1.0))

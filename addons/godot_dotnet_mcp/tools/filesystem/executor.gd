@@ -993,7 +993,7 @@ func _find_and_replace(find: String, replace: String, path: String, filter: Stri
 		if not bool(file_path_result.get("success", false)):
 			return file_path_result
 		file_path = str(file_path_result.get("path", file_path))
-		var text_path_result := _filesystem_path_utils.validate_text_file_path(file_path, false, "find_and_replace file")
+		var text_path_result := _filesystem_path_utils.validate_text_file_path(file_path, false, "find_and_replace file", true)
 		if not bool(text_path_result.get("success", false)):
 			skipped_files.append({
 				"path": file_path,

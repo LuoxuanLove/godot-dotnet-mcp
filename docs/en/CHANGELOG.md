@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Text writes, appends, and replacements now check existing files for NUL bytes beyond the first 8 KiB.
+
 - Project, editor, and lifecycle snapshots report the last explicit build diagnostics and whether they are available. Use `system_runtime_diagnose` with `include_compile_errors=true` for a fresh asynchronous build. Client configuration commands and desktop launch checks now yield between frames.
 - Improved the Dock with native compact page navigation, stacked narrow Home forms, persistent keyboard-accessible config copy, keyboard catalog actions, and theme-aware scaled Tools styling.
 - Editor screen switching now checks dock visibility on Godot 4.8 and reports an unknown current screen when several main docks are visible.

@@ -5,6 +5,7 @@ class_name MCPFileUtils
 const PROJECT_PATH_ERROR_CODE := "project_path_outside_project"
 const TEXT_FILE_ERROR_CODE := "project_text_file_required"
 const _TEXT_SAMPLE_BYTES := 8192
+const _TEXT_SCAN_CHUNK_BYTES := 65536
 const _BINARY_TEXT_WRITE_EXTENSIONS := {
 	".aseprite": true,
 	".bin": true,
@@ -83,7 +84,7 @@ func validate_project_path(path: String, allow_root: bool = true) -> Dictionary:
 	}
 
 
-func validate_text_file_path(path: String, allow_create: bool = false, context: String = "file") -> Dictionary:
+func validate_text_file_path(path: String, allow_create: bool = false, context: String = "file", for_update: bool = false) -> Dictionary:
 	var validation := validate_project_path(path, false)
 	if not bool(validation.get("success", false)):
 		return validation
@@ -91,7 +92,7 @@ func validate_text_file_path(path: String, allow_create: bool = false, context: 
 	var ext_error := _validate_text_extension(normalized, context)
 	if not ext_error.is_empty():
 		return ext_error
-	if FileAccess.file_exists(normalized) and not _looks_like_text_file(normalized):
+	if FileAccess.file_exists(normalized) and not _looks_like_text_file(normalized, allow_create or for_update):
 		return _text_file_error("%s must be a text file; binary files are not safe for text operations." % context.capitalize(), normalized)
 	if not allow_create and not FileAccess.file_exists(normalized):
 		return _error("File not found: %s" % normalized)
@@ -161,18 +162,22 @@ func _validate_text_extension(path: String, context: String) -> Dictionary:
 	return {}
 
 
-func _looks_like_text_file(path: String) -> bool:
+func _looks_like_text_file(path: String, scan_all: bool) -> bool:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return false
 	var length := int(file.get_length())
-	var sample_size := min(length, _TEXT_SAMPLE_BYTES)
-	var sample := file.get_buffer(sample_size)
-	file.close()
-	for byte_value in sample:
-		if int(byte_value) == 0:
+	var remaining := length if scan_all else mini(length, _TEXT_SAMPLE_BYTES)
+	while remaining > 0:
+		var count := mini(remaining, _TEXT_SCAN_CHUNK_BYTES)
+		var chunk := file.get_buffer(count)
+		if chunk.size() != count or chunk.has(0):
+			file.close()
 			return false
-	return true
+		remaining -= count
+	var unchanged := file.get_length() == length
+	file.close()
+	return unchanged
 
 
 func _has_non_res_scheme(path: String) -> bool:
