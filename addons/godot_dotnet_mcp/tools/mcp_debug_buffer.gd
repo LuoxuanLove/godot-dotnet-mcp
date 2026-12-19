@@ -4,18 +4,19 @@ class_name MCPDebugBuffer
 
 const MAX_EVENTS := 200
 const REDACTED := "[redacted]"
-static var _assignment := RegEx.create_from_string("(?i)(?<![a-z0-9])(?:(?:access|refresh)[_.-]?token|client[_.-]?secret|(?:x[_.-]?)?api[_.-]?key|private[_.-]?key|password|token|secret|credential|authorization)(?:\\\\*[\"'])?\\s*[:=]\\s*([\"']?)")
+static var _assignment := RegEx.create_from_string("(?i)(?<![a-z0-9])(?:(?:access|refresh)[ _.-]?token|client[ _.-]?secret|(?:x[ _.-]?)?api[ _.-]?key|private[ _.-]?key|password|token|secret|credential|authorization)(?:\\\\*[\"'])?\\s*[:=]\\s*([\"']?)")
 static var _userinfo := RegEx.create_from_string("(?i)([a-z][a-z0-9+.\\-]*://)[^\\s/?#]*@")
 static var _bearer := RegEx.create_from_string("(?i)\\bbearer\\s+[^\\s,;]+")
 static var _record_prefix := RegEx.create_from_string("^(?:SCRIPT |USER )?(?:ERROR|WARNING):|^Parse Error:|^Invalid\\b")
 
 
 static func redact_assignment(text: String) -> String:
+	text = _userinfo.sub(text, "$1" + REDACTED + "@", true)
+	text = _bearer.sub(text, "Bearer " + REDACTED, true)
 	var match_result := _assignment.search(text)
 	if match_result != null:
 		text = text.left(match_result.get_start()) + REDACTED
-	text = _userinfo.sub(text, "$1" + REDACTED + "@", true)
-	return _bearer.sub(text, "Bearer " + REDACTED, true)
+	return text
 
 
 static func editor_lines(text: String) -> PackedStringArray:
@@ -24,28 +25,39 @@ static func editor_lines(text: String) -> PackedStringArray:
 	for index in range(lines.size()):
 		var line := lines[index]
 		# A new diagnostic prefix starts a fresh record even after an unmatched quote.
+		var start := 0
 		if not quote.is_empty() and _record_prefix.search(line.strip_edges()) == null:
 			lines[index] = REDACTED
-			if _has_closing_quote(line, quote, 0):
-				quote = ""
-			continue
+			var closing := _closing_quote(line, quote, 0)
+			if closing < 0:
+				continue
+			start = closing + 1
+		else:
+			lines[index] = redact_assignment(line)
 		quote = ""
-		lines[index] = redact_assignment(line)
-		for opening in _assignment.search_all(line):
+		while start < line.length():
+			var opening := _assignment.search(line, start)
+			if opening == null:
+				break
+			start = opening.get_end()
 			var delimiter := opening.get_string(1)
-			if not delimiter.is_empty() and not _has_closing_quote(line, delimiter, opening.get_end()):
+			if delimiter.is_empty():
+				continue
+			var closing := _closing_quote(line, delimiter, start)
+			if closing < 0:
 				quote = delimiter
 				break
+			start = closing + 1
 	return lines
 
 
-static func _has_closing_quote(line: String, quote: String, start: int) -> bool:
+static func _closing_quote(line: String, quote: String, start: int) -> int:
 	var index := start
 	while index < line.length():
 		if line[index] == quote:
-			return true
+			return index
 		index += 2 if line[index] == "\\" else 1
-	return false
+	return -1
 
 
 const LEVEL_ORDER := {

@@ -101,6 +101,9 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	label.text += "\nWARNING: BUILD_TOKEN=private-tail\nERROR: DB_PASSWORD=private-tail"
 	label.text += "\nWARNING: auth failed Bearer private-tail\nERROR: https://demo:private-tail@host.invalid/path"
 	label.text += "\nprivate_key=\"first\n" + "continuation\n".repeat(8) + "private-tail\"\nLast safe message"
+	label.text += "\nERROR: https://demo:private-tail;token=example@host.invalid/path"
+	label.text += "\nprivate_key=\"first\nend\" password=\"second\nprivate-tail\""
+	label.text += "\nWARNING: API Key: private-tail"
 	output.add_child(label)
 	_tree.root.add_child(output)
 	var first_read := await _read_json_resource(EDITOR_LOG_OUTPUT_URI, 901)
@@ -115,7 +118,7 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var rendered := JSON.stringify(diagnosis)
 	if rendered.contains("private-tail") or not rendered.contains("Unexpected token") or not rendered.contains("next record"):
 		return _failure("Runtime diagnosis must mask credentials without swallowing ordinary parser errors.")
-	if error_read.get("payload", {}).get("error_count", 0) != 9:
+	if error_read.get("payload", {}).get("error_count", 0) != 11:
 		return _failure("The errors resource must execute get_errors with warnings enabled.")
 
 	var initialize_response: Dictionary = await _json_rpc("initialize", {}, 1)
