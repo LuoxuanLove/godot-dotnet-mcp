@@ -10,6 +10,17 @@ class MirrorProbe:
 
 	var linked := ""
 	var backups := 0
+	var fail_listing := false
+	var recreate := ""
+
+	func _begin_listing(dir: DirAccess) -> Error:
+		if fail_listing and dir.get_current_dir().ends_with("/child"):
+			if not recreate.is_empty():
+				var file := FileAccess.open(recreate, FileAccess.WRITE)
+				file.store_string("replacement")
+				file.close()
+			return ERR_CANT_OPEN
+		return super._begin_listing(dir)
 
 	func is_link_path(path: String) -> bool:
 		return path == linked or super.is_link_path(path)
@@ -37,6 +48,15 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("A later cleanup failure should roll back earlier removals.")
 	if FileAccess.get_file_as_string(root.path_join("a.txt")) != "first" or FileAccess.get_file_as_string(root.path_join("b.txt")) != "second":
 		return _failure("Interrupted stale cleanup must preserve both original files.")
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(root.path_join("child")))
+	probe.fail_listing = true
+	var listing := probe.delete_stale_paths(root, {"b.txt": true})
+	if listing.success or not listing.recovered or FileAccess.get_file_as_string(root.path_join("a.txt")) != "first":
+		return _failure("A failed nested listing must restore earlier deletions.")
+	probe.recreate = root.path_join("a.txt")
+	var conflict := probe.delete_stale_paths(root, {"b.txt": true})
+	if conflict.success or not conflict.dirty or conflict.recovered or FileAccess.get_file_as_string(probe.recreate) != "replacement":
+		return _failure("A file recreated during cleanup must be preserved and recovery reported as incomplete.")
 	if service.normalize_relative_path(" tools//node\\executor.gd ") != "tools/node/executor.gd":
 		return _failure("PluginUpdateSyncMirrorService should normalize archive-relative paths.")
 	for skipped_path in [
@@ -116,6 +136,9 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var created_dir := "res://tests_tmp/plugin_update_sync_mirror_service_contract/new/nested"
 	service._remember_created_directories(directory_rollback_state, "res://tests_tmp/plugin_update_sync_mirror_service_contract", created_dir)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(created_dir))
+	var sibling := root.path_join("new/sibling")
+	service._remember_created_directories(directory_rollback_state, root, sibling)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(sibling))
 	var directory_result: Dictionary = service._sync_error_after_rollback("forced directory rollback", directory_rollback_state)
 	if bool(directory_result.get("dirty", true)) or not bool(directory_result.get("recovered", false)):
 		_remove_tree("res://tests_tmp/plugin_update_sync_mirror_service_contract")

@@ -257,7 +257,8 @@ func is_directory_empty(path: String) -> bool:
 	var dir := DirAccess.open(path)
 	if dir == null:
 		return false
-	dir.list_dir_begin()
+	if dir.list_dir_begin() != OK:
+		return false
 	var entry := dir.get_next()
 	while not entry.is_empty():
 		if entry != "." and entry != "..":
@@ -371,6 +372,11 @@ func _rollback_written_files(rollback_state: Dictionary) -> Dictionary:
 				errors.append(tr("Failed to restore directory: %s") % target_path)
 			continue
 		if existed:
+			if state.get("removed", false) and FileAccess.file_exists(target_path):
+				var replacement := FileAccess.get_file_as_bytes(target_path)
+				if FileAccess.get_open_error() != OK or replacement != content:
+					errors.append(tr("Preserved a conflicting replacement during recovery: %s") % target_path)
+				continue
 			var target_dir := str(target_path).get_base_dir()
 			var dir_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(target_dir))
 			if dir_error != OK:
@@ -390,6 +396,7 @@ func _rollback_written_files(rollback_state: Dictionary) -> Dictionary:
 			if remove_error != OK:
 				errors.append("Failed to remove rollback-created file %s: %s" % [str(target_path), remove_error])
 	var created_dirs: Array = rollback_state.get(ROLLBACK_CREATED_DIRS_KEY, [])
+	created_dirs.sort_custom(func(a, b): return str(a).count("/") > str(b).count("/"))
 	for created_dir in created_dirs:
 		var created_dir_path := str(created_dir)
 		if not _valid_project_path(created_dir_path):
@@ -404,6 +411,10 @@ func _rollback_written_files(rollback_state: Dictionary) -> Dictionary:
 	return {"success": true}
 
 
+func _begin_listing(dir: DirAccess) -> Error:
+	return dir.list_dir_begin()
+
+
 func _delete_stale_paths_recursive(addon_root: String, relative_dir: String, expected_files: Dictionary, removed: Dictionary) -> Dictionary:
 	var current_path := addon_root.path_join(relative_dir).simplify_path() if not relative_dir.is_empty() else addon_root
 	if not is_path_inside_root(addon_root, current_path):
@@ -416,7 +427,9 @@ func _delete_stale_paths_recursive(addon_root: String, relative_dir: String, exp
 	var child_dirs: Array[String] = []
 	var stale_files: Array[String] = []
 	var skipped_links := 0
-	dir.list_dir_begin()
+	var listing_error := _begin_listing(dir)
+	if listing_error != OK:
+		return {"success": false, "error": tr("Failed to list update directory %s: %s") % [current_path, listing_error]}
 	var entry := dir.get_next()
 	while not entry.is_empty():
 		if entry == "." or entry == "..":
@@ -458,6 +471,7 @@ func _delete_stale_paths_recursive(addon_root: String, relative_dir: String, exp
 		if remove_file_error != OK and remove_file_error != ERR_FILE_NOT_FOUND:
 			return {"success": false, "error": "Failed to remove stale update file %s: %s" % [stale_file, remove_file_error]}
 		if remove_file_error == OK:
+			removed[stale_path]["removed"] = true
 			deleted_files += 1
 	for child_dir in child_dirs:
 		var child_result: Dictionary = _delete_stale_paths_recursive(addon_root, child_dir, expected_files, removed)
