@@ -368,17 +368,20 @@ func _build_editor_log_payload(resource_uri: String, action: String, args: Dicti
 	}
 	var loader = _get_loader()
 	if loader == null or not loader.has_method("execute_tool"):
-		payload["error"] = "Tool loader is unavailable."
+		payload["error"] = _text("mcp_log_loader_unavailable", "Tool loader is unavailable.")
 		payload["toolLoaderStatus"] = _get_loader_status_safe()
 		return payload
-	var result = loader.execute_tool("debug", "editor_log", args)
+	var log_args := args.duplicate()
+	log_args["action"] = action
+	var result = loader.execute_tool("debug", "editor_log", log_args)
 	if not (result is Dictionary):
-		payload["error"] = "Editor log reader returned an invalid response."
+		payload["error"] = _text("mcp_log_invalid_reply", "Editor log reader returned an invalid response.")
 		return payload
 	var result_dict := result as Dictionary
 	if not bool(result_dict.get("success", false)):
-		payload["error"] = str(result_dict.get("error", result_dict.get("message", "Editor log reader failed.")))
-		payload["details"] = result_dict.get("data", {})
+		var fallback := _text("mcp_log_read_failed", "Editor log reader failed.")
+		payload["error"] = _redact_sensitive_text(str(result_dict.get("error", result_dict.get("message", fallback))))
+		payload["details"] = _redact_sensitive_value(result_dict.get("data", {}))
 		return payload
 	payload["available"] = true
 	var data = result_dict.get("data", {})
@@ -394,14 +397,14 @@ func _build_editor_log_payload(resource_uri: String, action: String, args: Dicti
 func _build_activity_status_payload() -> Dictionary:
 	var registry = _get_activity_registry()
 	if registry != null and registry.has_method("get_status"):
-		return registry.get_status()
+		return _redact_sensitive_value(registry.get_status(), true)
 	return _empty_activity_status()
 
 
 func _build_activity_recent_payload() -> Dictionary:
 	var registry = _get_activity_registry()
 	if registry != null and registry.has_method("get_recent"):
-		return registry.get_recent(20)
+		return _redact_sensitive_value(registry.get_recent(20), true)
 	return _empty_activity_recent()
 
 
@@ -411,7 +414,7 @@ func _build_activity_call_payload(call_id: String) -> Dictionary:
 		return {"found": false, "call_id": normalized_call_id, "error": "Missing activity call id."}
 	var registry = _get_activity_registry()
 	if registry != null and registry.has_method("get_call"):
-		return registry.get_call(normalized_call_id)
+		return _redact_sensitive_value(registry.get_call(normalized_call_id), true)
 	return {"found": false, "call_id": normalized_call_id}
 
 
@@ -532,21 +535,23 @@ func _mime_type_for_path(path: String) -> String:
 	return "text/plain"
 
 
-func _redact_sensitive_value(value):
+func _redact_sensitive_value(value, activity: bool = false):
 	match typeof(value):
 		TYPE_DICTIONARY:
 			var redacted := {}
 			for key in value:
 				var key_text := str(key)
+				if activity and key_text in ["connection_id", "request_id", "agent_context", "scene", "script", "path", "source", "dest"]:
+					continue
 				if _is_sensitive_key(key_text):
 					redacted[key_text] = REDACTED_VALUE
 				else:
-					redacted[key_text] = _redact_sensitive_value(value[key])
+					redacted[key_text] = _redact_sensitive_value(value[key], activity)
 			return redacted
 		TYPE_ARRAY:
 			var redacted := []
 			for item in value:
-				redacted.append(_redact_sensitive_value(item))
+				redacted.append(_redact_sensitive_value(item, activity))
 			return redacted
 		TYPE_STRING, TYPE_STRING_NAME:
 			return _redact_sensitive_text(str(value))

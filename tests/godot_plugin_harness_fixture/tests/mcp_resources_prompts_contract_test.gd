@@ -89,6 +89,21 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	_server = HttpServerScript.new()
 	_server.initialize(0, "127.0.0.1", false)
 
+	var output := Node.new()
+	output.name = "Output"
+	var label := RichTextLabel.new()
+	label.text = "Contract output\nWARNING: diagnostic fixture"
+	output.add_child(label)
+	_tree.root.add_child(output)
+	var first_read := await _read_json_resource(EDITOR_LOG_OUTPUT_URI, 901)
+	var error_read := await _read_json_resource(EDITOR_LOG_ERRORS_URI, 902)
+	output.free()
+	var lines: Array = first_read.get("payload", {}).get("lines", [])
+	if not first_read.get("payload", {}).get("available", false) or not lines.has("Contract output"):
+		return _failure("A first log resource read must initialize the loader and return Output lines.")
+	if error_read.get("payload", {}).get("error_count", 0) != 1:
+		return _failure("The errors resource must execute get_errors with warnings enabled.")
+
 	var initialize_response: Dictionary = await _json_rpc("initialize", {}, 1)
 	var initialize_result = initialize_response.get("result", {})
 	if not (initialize_result is Dictionary):
@@ -386,6 +401,14 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		if _contains_tool_name_recursive(visible_tool_catalog_payload, removed_tool_name):
 			return _failure("visible tool catalog should not expose removed public tool %s." % removed_tool_name)
 
+	var registry = _server.get("_service_bundle").get("_tool_activity_registry")
+	var private_call: Dictionary = registry.begin_call("debug_probe", "debug", "probe", {"path": "private-path"}, {"task": "private-task"}, {"request_id": "private-request"})
+	registry.finish_call(private_call.call_id, false, "token=private-token")
+	for uri in [ACTIVITY_STATUS_URI, ACTIVITY_RECENT_URI, "godot-dotnet-mcp://activity/call/" + private_call.call_id]:
+		var activity_record := await _read_json_resource(uri, 903)
+		var serialized := JSON.stringify(activity_record)
+		if not serialized.contains(private_call.call_id) or serialized.contains("private-"):
+			return _failure("Activity resources must retain call IDs and withhold private request data.")
 	var activity_status := await _read_json_resource(ACTIVITY_STATUS_URI, 30)
 	if not bool(activity_status.get("ok", false)):
 		return _failure(str(activity_status.get("error", "activity status resource failed")))
