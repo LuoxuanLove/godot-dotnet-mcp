@@ -356,7 +356,8 @@ func _resolve_tool_call_name(tool_name: String) -> Dictionary:
 	var loader = _get_loader()
 	if loader == null:
 		return {"success": false}
-	for tool_def in loader.get_tool_definitions():
+	var candidates: Array = loader.get_visible_definitions_for_name(tool_name) if loader.has_method("get_visible_definitions_for_name") else loader.get_tool_definitions()
+	for tool_def in candidates:
 		if str(tool_def.get("name", "")) != tool_name:
 			continue
 		var exact_category = str(tool_def.get("category", ""))
@@ -492,6 +493,12 @@ func _call_bool(callable_obj: Callable, args: Array, default_value: bool) -> boo
 func _tool_has_advertised_output_schema(loader, tool_name: String) -> bool:
 	if loader == null:
 		return false
+	if loader.has_method("get_exposed_tool_definition"):
+		var definition: Dictionary = loader.get_exposed_tool_definition(tool_name)
+		if definition.is_empty():
+			return false
+		var schema := ToolPresentationService.build_tool_output_schema(definition)
+		return schema is Dictionary and not (schema as Dictionary).is_empty()
 	if loader != null and loader.has_method("get_exposed_tool_definitions"):
 		for tool_def in loader.get_exposed_tool_definitions():
 			if not (tool_def is Dictionary):

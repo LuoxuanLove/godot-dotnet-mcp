@@ -25,16 +25,27 @@ func build_tools_by_category(context: Dictionary, visible_only: bool) -> Diction
 	return result
 
 
-func build_tool_definitions(context: Dictionary, visible_only: bool) -> Array[Dictionary]:
+func build_tool_definitions(context: Dictionary, visible_only: bool, requested_name: String = "") -> Array[Dictionary]:
 	var definitions: Array[Dictionary] = []
 	for category in _ordered_categories(context):
+		if not requested_name.is_empty() and not requested_name.begins_with(category + "_"):
+			continue
 		if visible_only and not _call_bool(context.get("is_category_visible", Callable()), [category], true):
 			continue
-		for tool_def in _call_array(context.get("ensure_tool_definitions", Callable()), [category]):
+		var cached := _dictionary(context.get("tool_definitions_by_category", {}))
+		var definitions_for_category: Array
+		if not requested_name.is_empty() and cached.get(category) is Array:
+			definitions_for_category = cached[category]
+		else:
+			definitions_for_category = _call_array(context.get("ensure_tool_definitions", Callable()), [category])
+		for tool_def in definitions_for_category:
 			if not (tool_def is Dictionary):
 				continue
+			var full_name := "%s_%s" % [category, str((tool_def as Dictionary).get("name", ""))]
+			if not requested_name.is_empty() and full_name != requested_name:
+				continue
 			var full_def := decorate_tool_definition(context, category, tool_def)
-			full_def["name"] = "%s_%s" % [category, str((tool_def as Dictionary).get("name", ""))]
+			full_def["name"] = full_name
 			full_def["category"] = category
 			definitions.append(full_def)
 	return definitions
@@ -132,7 +143,7 @@ func _call_array(callable: Callable, args: Array) -> Array:
 		return []
 	var result = callable.callv(args)
 	if result is Array:
-		return (result as Array).duplicate(true)
+		return result as Array
 	return []
 
 
@@ -142,15 +153,17 @@ func _call_bool(callable: Callable, args: Array, default_value: bool) -> bool:
 	return _as_bool(callable.callv(args))
 
 
+# Internal projection inputs are read-only. Only copy data that leaves the
+# service, such as decorated definitions and nested last_error diagnostics.
 func _dictionary(value) -> Dictionary:
 	if value is Dictionary:
-		return (value as Dictionary).duplicate(true)
+		return value as Dictionary
 	return {}
 
 
 func _array(value) -> Array:
 	if value is Array:
-		return (value as Array).duplicate(true)
+		return value as Array
 	return []
 
 

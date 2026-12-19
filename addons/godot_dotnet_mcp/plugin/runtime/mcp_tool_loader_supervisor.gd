@@ -172,6 +172,8 @@ func _is_tool_known(tool_name: String) -> bool:
 	var normalized := tool_name.strip_edges()
 	if normalized.is_empty() or _tool_loader == null or not _tool_loader.has_method("get_tool_definitions"):
 		return false
+	if _tool_loader.has_method("get_visible_definitions_for_name"):
+		return not _tool_loader.get_visible_definitions_for_name(normalized).is_empty()
 	for tool_def in _tool_loader.get_tool_definitions():
 		if not (tool_def is Dictionary):
 			continue
