@@ -833,6 +833,21 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("project_lifecycle(action=start) no_focus rejection should report can_run_without_focus=false.")
 
 	var marker_success_executor = SystemProjectExecutorScript.new()
+	var short_run = SystemProjectExecutorScript.new()
+	var short_bridge := FakeBridge.new(FakeToolLoader.new())
+	short_run.bridge = short_bridge
+	short_run.configure_runtime({})
+	var finish_short_run := func():
+		short_bridge.runtime_events.append({"event_id": 1, "kind": "runtime_log", "payload": {"message": "READY ON EXIT"}})
+		short_run.record_marker_run_end(1)
+		short_bridge.runtime_events.append({"event_id": 2, "kind": "runtime_log", "payload": {"message": "LATER FAILURE"}})
+	finish_short_run.call_deferred()
+	var short_result: Dictionary = await short_run.execute_async("project_lifecycle", {
+		"action": "start", "success_markers": ["READY ON EXIT"], "failure_markers": ["LATER FAILURE"],
+		"timeout_ms": 500, "poll_interval_ms": 15
+	})
+	if not short_result.success or short_bridge.scene_run_actions != ["play_main"]:
+		return _failure("A naturally ended scene must retain its last marker without stopping a replacement.")
 	var timed_owner = SystemProjectExecutorScript.new()
 	var timed_bridge := FakeBridge.new(FakeToolLoader.new())
 	timed_owner.bridge = timed_bridge

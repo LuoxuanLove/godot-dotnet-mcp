@@ -74,7 +74,10 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 					await tree.process_frame
 				if terminator > 0 and OS.get_process_exit_code(terminator) == 0:
 					break
-				if OS.get_name() == "Windows" or not OS.is_process_running(pid) or attempt == 2 or Time.get_ticks_msec() >= stop_deadline:
+				if OS.get_name() != "Windows" and not OS.is_process_running(pid):
+					# A group that did not exist yet can fail after the direct PID was signalled.
+					break
+				if OS.get_name() == "Windows" or attempt == 2 or Time.get_ticks_msec() >= stop_deadline:
 					job.error = FAILED
 					break
 				# The child can still be between fork and setsid at the first attempt.

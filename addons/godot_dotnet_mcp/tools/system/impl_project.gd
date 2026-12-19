@@ -43,6 +43,8 @@ const _RUN_LOG_MARKER_MAX_LENGTH := 256
 var _project_lifecycle_timeout_token := 0
 var _marker_stop_token := -1
 var _marker_scene := ""
+var _marker_run_ended := false
+var _marker_final_event_id := -1
 const MARKER_OWNER := &"_godot_dotnet_mcp_marker_owner"
 
 const HANDLED_TOOLS := [
@@ -1941,10 +1943,12 @@ func _execute_project_lifecycle_with_log_markers(args: Dictionary) -> Dictionary
 	var token := _project_lifecycle_timeout_token
 	_track_lifecycle_run(token, auto_stop)
 	var validation: Dictionary = await _wait_for_runtime_log_marker(success_markers, failure_markers, baseline, timeout_ms, poll_interval_ms, log_tail)
-	if _is_closed() or token != _project_lifecycle_timeout_token or not _owns_lifecycle_run():
+	if _is_closed() or token != _project_lifecycle_timeout_token or validation.get("status") == "cancelled":
 		return {"success": false, "error": tr("Project lifecycle session closed.")}
 	var stop_result: Dictionary = {}
-	if auto_stop:
+	if _marker_run_ended:
+		stop_result = {"success": true, "data": {"already_stopped": true}}
+	elif auto_stop:
 		_marker_stop_token = -1
 		stop_result = _stop_project_after_marker_validation(custom_scene if not custom_scene.is_empty() else "main", str(validation.get("status", "unknown")))
 	elif Engine.is_editor_hint() and Engine.has_singleton("EditorInterface"):
@@ -2029,10 +2033,12 @@ func _wait_for_runtime_log_marker(success_markers: Array[String], failure_marker
 	var cursor_event_id := int(baseline.get("max_event_id", -1))
 	var token := _project_lifecycle_timeout_token
 	while Time.get_ticks_msec() - started_ms <= timeout_ms:
-		if _is_closed() or token != _project_lifecycle_timeout_token or not _owns_lifecycle_run():
+		if _is_closed() or token != _project_lifecycle_timeout_token or (not _marker_run_ended and not _owns_lifecycle_run()):
 			return {"status": "cancelled"}
 		var elapsed_ms := Time.get_ticks_msec() - started_ms
 		var recent_events := _fetch_runtime_log_events_after(cursor_event_id, log_tail)
+		if _marker_run_ended:
+			recent_events = recent_events.filter(func(event): return int(event.get("event_id", -1)) <= _marker_final_event_id)
 		cursor_event_id = _max_runtime_event_id(recent_events, cursor_event_id)
 		var failure_match := _find_marker_match(recent_events, failure_markers, "failure")
 		if not failure_match.is_empty():
@@ -2044,6 +2050,8 @@ func _wait_for_runtime_log_marker(success_markers: Array[String], failure_marker
 			return _build_marker_validation_result("passed", success_match, success_markers, failure_markers)
 		if tree == null:
 			break
+		if _marker_run_ended and (recent_events.size() < log_tail or cursor_event_id >= _marker_final_event_id):
+			return {"status": "cancelled"}
 		if recent_events.size() >= log_tail:
 			await tree.process_frame
 			continue
@@ -2158,11 +2166,19 @@ func _append_runtime_log_text(value, parts: Array[String]) -> void:
 
 
 func _track_lifecycle_run(token: int, auto_stop: bool) -> void:
+	_marker_run_ended = false
+	_marker_final_event_id = -1
 	_marker_stop_token = token if auto_stop else -1
 	if Engine.is_editor_hint() and Engine.has_singleton("EditorInterface"):
 		var editor := Engine.get_singleton("EditorInterface")
 		_marker_scene = str(editor.get_playing_scene())
 		editor.set_meta(MARKER_OWNER, get_instance_id())
+
+
+func record_marker_run_end(last_event_id: int) -> void:
+	_marker_run_ended = true
+	_marker_final_event_id = last_event_id
+	_marker_stop_token = -1
 
 
 func _owns_lifecycle_run() -> bool:
@@ -2418,7 +2434,7 @@ func _schedule_project_auto_stop(timeout_ms: int, scene_label: String) -> void:
 
 
 func _on_project_lifecycle_timeout(token: int, scene_label: String, timeout_ms: int) -> void:
-	if token != _project_lifecycle_timeout_token or _is_closed():
+	if token != _project_lifecycle_timeout_token or _is_closed() or _marker_run_ended:
 		return
 	_marker_stop_token = -1
 	MCPDebugBuffer.record("info", "system", "project_lifecycle auto-stop: scene=%s timeout_ms=%d" % [scene_label, timeout_ms])

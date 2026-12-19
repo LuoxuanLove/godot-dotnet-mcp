@@ -84,10 +84,10 @@ func _wire_session(session_id: int) -> void:
 	var is_new_session := not _wired_sessions.has(session_id)
 
 	if is_new_session:
-		session.started.connect(Callable(self, "_on_session_started").bind(session_id))
-		session.stopped.connect(Callable(self, "_on_session_stopped").bind(session_id))
-		session.breaked.connect(Callable(self, "_on_session_breaked").bind(session_id))
-		session.continued.connect(Callable(self, "_on_session_continued").bind(session_id))
+		for signal_name in ["started", "stopped", "breaked", "continued"]:
+			var handler := Callable(self, "_on_session_" + signal_name).bind(session_id)
+			if not session.is_connected(signal_name, handler):
+				session.connect(signal_name, handler)
 		_wired_sessions[session_id] = true
 		MCPDebugBuffer.record("debug", "editor_debugger", "Wired debugger session %d" % session_id, "", _build_session_snapshot(session_id, session))
 	_record_session_state(session_id, session, "attached", {})
@@ -103,7 +103,11 @@ func _on_session_stopped(session_id: int) -> void:
 	if Engine.is_editor_hint() and Engine.has_singleton("EditorInterface") and not _has_other_active_session(session_id):
 		var editor := Engine.get_singleton("EditorInterface")
 		if editor.has_meta(&"_godot_dotnet_mcp_marker_owner"):
+			var owner = instance_from_id(int(editor.get_meta(&"_godot_dotnet_mcp_marker_owner")))
 			editor.remove_meta(&"_godot_dotnet_mcp_marker_owner")
+			if owner != null and owner.has_method("record_marker_run_end"):
+				var recent := MCPRuntimeDebugStore.get_recent(1)
+				owner.record_marker_run_end(-1 if recent.is_empty() else int(recent[0].get("event_id", -1)))
 	var session: EditorDebuggerSession = _resolve_session(session_id)
 	_record_session_state(session_id, session, "stopped", {})
 	_record_runtime_session_event(session_id, "session_stopped")
@@ -223,8 +227,9 @@ func _collect_known_session_ids(include_wired: bool = true) -> Array[int]:
 	var seen: Dictionary = {}
 	var live_sessions = _resolve_sessions_list()
 	if live_sessions is Array:
-		for raw_session_id in live_sessions:
-			var session_id := _normalize_session_id(raw_session_id)
+		for index in range(live_sessions.size()):
+			var raw_session_id = live_sessions[index]
+			var session_id := index if raw_session_id is EditorDebuggerSession else _normalize_session_id(raw_session_id)
 			if session_id < 0 or seen.has(session_id):
 				continue
 			if not include_wired and not _is_live_session_for_sync(session_id):
