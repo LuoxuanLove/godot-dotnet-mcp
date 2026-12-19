@@ -500,7 +500,9 @@ func _build_mcp_absolute_url(headers: Dictionary) -> String:
 	var forwarded_proto := str(headers.get("x-forwarded-proto", "")).strip_edges().to_lower()
 	if _trust_proxy_headers and (forwarded_proto == "http" or forwarded_proto == "https"):
 		scheme = forwarded_proto
-	if scheme != "https" and _normalize_host_name(host) not in ["localhost", "127.0.0.1", "::1"]:
+	var name := _normalize_host_name(host)
+	var local := name in ["localhost", "::1"] or (name.begins_with("127.") and name.is_valid_ip_address())
+	if scheme != "https" and not local:
 		return ""
 	return "%s://%s/mcp" % [scheme, host]
 
