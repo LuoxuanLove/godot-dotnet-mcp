@@ -84,7 +84,7 @@ func validate_project_path(path: String, allow_root: bool = true) -> Dictionary:
 	}
 
 
-func validate_text_file_path(path: String, allow_create: bool = false, context: String = "file", for_update: bool = false) -> Dictionary:
+func validate_text_file_path(path: String, allow_create: bool = false, context: String = "file", for_update: bool = false, count_only: bool = false) -> Dictionary:
 	var validation := validate_project_path(path, false)
 	if not bool(validation.get("success", false)):
 		return validation
@@ -94,7 +94,7 @@ func validate_text_file_path(path: String, allow_create: bool = false, context: 
 		return ext_error
 	if not FileAccess.file_exists(normalized):
 		return validation if allow_create else _error("File not found: %s" % normalized)
-	if not _looks_like_text_file(normalized, allow_create or for_update, validation, for_update):
+	if not _looks_like_text_file(normalized, allow_create or for_update, validation, for_update, count_only):
 		return _text_file_error("%s must be a text file; binary files are not safe for text operations." % context.capitalize(), normalized)
 	return validation
 
@@ -162,7 +162,7 @@ func _validate_text_extension(path: String, context: String) -> Dictionary:
 	return {}
 
 
-func _looks_like_text_file(path: String, scan_all: bool, validation: Dictionary, keep_source: bool) -> bool:
+func _looks_like_text_file(path: String, scan_all: bool, validation: Dictionary, keep_source: bool, count_only: bool) -> bool:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return false
@@ -170,6 +170,7 @@ func _looks_like_text_file(path: String, scan_all: bool, validation: Dictionary,
 	var remaining := length if scan_all else mini(length, _TEXT_SAMPLE_BYTES)
 	var digest := HashingContext.new()
 	var source := PackedByteArray()
+	var characters := 0
 	if scan_all and digest.start(HashingContext.HASH_SHA256) != OK:
 		file.close()
 		return false
@@ -181,13 +182,31 @@ func _looks_like_text_file(path: String, scan_all: bool, validation: Dictionary,
 			return false
 		if keep_source:
 			source.append_array(chunk)
+			if count_only:
+				# Keep a potentially split UTF-8 codepoint for the next chunk.
+				var cut := source.size()
+				if remaining > count:
+					cut -= 1
+					while cut > 0 and cut > source.size() - 4 and (source[cut] & 0xc0) == 0x80:
+						cut -= 1
+				var block := source.slice(0, cut)
+				var decoded := block.get_string_from_utf8()
+				if decoded.to_utf8_buffer() != block:
+					file.close()
+					return false
+				characters += decoded.length()
+				source = source.slice(cut)
 		remaining -= count
 	var unchanged := file.get_length() == length
 	file.close()
 	if scan_all:
 		validation["source_digest"] = digest.finish().hex_encode()
-	if keep_source:
+	if count_only:
+		validation["character_count"] = characters
+	elif keep_source:
 		validation["source_text"] = source.get_string_from_utf8()
+		if validation.source_text.to_utf8_buffer() != source:
+			return false
 	return unchanged
 
 

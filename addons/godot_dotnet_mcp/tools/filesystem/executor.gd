@@ -603,13 +603,32 @@ func _append_file(path: String, content: String) -> Dictionary:
 	if not bool(path_result.get("success", false)):
 		return path_result
 	path = str(path_result.get("path", ""))
-	var text_path_result := _filesystem_path_utils.validate_text_file_path(path, true, "append_file", true)
+	var text_path_result := _filesystem_path_utils.validate_text_file_path(path, true, "append_file", true, true)
 	if not bool(text_path_result.get("success", false)):
 		return text_path_result
 	path = str(text_path_result.get("path", path))
 
-	var existing := str(text_path_result.get("source_text", ""))
-	return _write_validated_text(path, existing + content, text_path_result)
+	if not text_path_result.has("source_digest"):
+		return _write_validated_text(path, content, text_path_result)
+	var protected_error := _guard_protected_plugin_write(path)
+	if not protected_error.is_empty():
+		return protected_error
+	if not _filesystem_path_utils.matches_text_snapshot(path, text_path_result):
+		return _error(tr("File changed before writing: %s") % path)
+	var file := FileAccess.open(path, FileAccess.READ_WRITE)
+	if file == null:
+		return _error(tr("Cannot append to file: %s") % path)
+	file.seek_end()
+	file.store_string(content)
+	file.flush()
+	var write_error := file.get_error()
+	file.close()
+	if write_error != OK:
+		return _error(tr("Cannot append to file: %s") % path)
+	var fs = _get_filesystem()
+	if fs:
+		fs.scan()
+	return _success({"path": path, "size": int(text_path_result.character_count) + content.length()}, "File written")
 
 
 func _delete_file(path: String) -> Dictionary:
