@@ -45,8 +45,13 @@ static func editor_lines(text: String) -> PackedStringArray:
 		if new_record:
 			pending = false
 			# The next assignment owns its opening delimiter, even after a truncated record.
-			if not quote.is_empty() and _assignment.search(line) != null:
-				quote = ""
+			if not quote.is_empty():
+				var assignment := _assignment.search(line)
+				var end := _closing_quote(line, quote, 0)
+				if assignment != null and (end < 0 or assignment.get_start() < end):
+					# The prefix might still contain part of the old secret.
+					lines[index] = REDACTED
+					quote = ""
 		if pending:
 			lines[index] = REDACTED
 			var value := line.strip_edges()
