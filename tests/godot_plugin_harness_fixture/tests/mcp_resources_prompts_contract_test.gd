@@ -98,6 +98,9 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	label.text += "\nWARNING: " + JSON.stringify({"message": JSON.stringify({"api.key": "private-tail"})})
 	label.text += "\nERROR: " + JSON.stringify({"message": "Unexpected token \"foo\" on line 42"})
 	label.text += "\nprivate.key='private-tail\nWARNING: next record"
+	label.text += "\nERROR: Can't load scene"
+	label.text += "\nWARNING: received unexpected token: private-tail"
+	label.text += "\npassword=\nERROR: fresh diagnostic"
 	label.text += "\nWARNING: BUILD_TOKEN=private-tail\nERROR: DB_PASSWORD=private-tail"
 	label.text += "\nWARNING: auth failed Bearer private-tail\nERROR: https://demo:private-tail@host.invalid/path"
 	label.text += "\nprivate_key=\"first\n" + "continuation\n".repeat(8) + "private-tail\"\nLast safe message"
@@ -123,7 +126,9 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("Runtime diagnosis must mask credentials without swallowing ordinary parser errors.")
 	if not rendered.contains("IDENTIFIER at line 42"):
 		return _failure("Parser token diagnostics must retain the token and source line.")
-	if error_read.get("payload", {}).get("error_count", 0) != 13:
+	if not rendered.contains("Can't load scene") or not rendered.contains("fresh diagnostic"):
+		return _failure("Apostrophes and empty assignments must preserve subsequent diagnostics.")
+	if error_read.get("payload", {}).get("error_count", 0) != 16:
 		return _failure("The errors resource must execute get_errors with warnings enabled.")
 
 	var initialize_response: Dictionary = await _json_rpc("initialize", {}, 1)

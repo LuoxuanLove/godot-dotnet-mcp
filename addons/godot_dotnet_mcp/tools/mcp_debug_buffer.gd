@@ -21,7 +21,10 @@ static func redact_assignment(text: String) -> String:
 
 
 static func _parser_token(text: String, found: RegExMatch) -> bool:
-	return found.get_string().to_lower().begins_with("token:") and text.left(found.get_start()).to_lower().ends_with("unexpected ")
+	if not found.get_string().to_lower().begins_with("token:"):
+		return false
+	var prefix := text.left(found.get_start()).strip_edges().to_lower()
+	return prefix in ["parse error: unexpected", "script error: parse error: unexpected"]
 
 
 static func editor_lines(text: String) -> PackedStringArray:
@@ -32,6 +35,9 @@ static func editor_lines(text: String) -> PackedStringArray:
 	for index in range(lines.size()):
 		var line := lines[index]
 		var start := 0
+		var new_record := _record_prefix.search(line.strip_edges()) != null
+		if new_record:
+			pending = false
 		if pending:
 			lines[index] = REDACTED
 			var value := line.strip_edges()
@@ -42,7 +48,7 @@ static func editor_lines(text: String) -> PackedStringArray:
 				quote = value[0]
 				start = line.find(quote) + 1
 		# Resynchronize on diagnostics only if the quoted value never closes.
-		if not quote.is_empty() and start == 0 and _record_prefix.search(line.strip_edges()) != null:
+		if not quote.is_empty() and start == 0 and new_record:
 			if not last_quote.has(quote):
 				last_quote[quote] = -1
 				for tail in range(lines.size() - 1, index - 1, -1):
@@ -83,6 +89,9 @@ static func _closing_quote(line: String, quote: String, start: int) -> int:
 	var index := start
 	while index < line.length():
 		if line[index] == quote:
+			if quote == "'" and index > 0 and index + 1 < line.length() and line[index - 1].is_valid_identifier() and line[index + 1].is_valid_identifier():
+				index += 1
+				continue
 			return index
 		index += 2 if line[index] == "\\" else 1
 	return -1
