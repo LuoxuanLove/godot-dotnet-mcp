@@ -185,7 +185,8 @@ func _move_to_empty(source: String, destination: String) -> Error:
 
 func _restore_capture(path: String, captured: String, snapshot: Dictionary) -> void:
 	if _move_to_empty(captured, path) != OK:
-		snapshot["cleanup_error"] = tr("Original file retained for manual recovery: %s") % captured
+		var message := tr("Original file retained for manual recovery: %s") % captured
+		snapshot["cleanup_error"] = (str(snapshot.get("cleanup_error", "")) + " " + message).strip_edges()
 
 
 # Verify the actual file moved out of the way, including edits made after backup.

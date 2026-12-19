@@ -11,6 +11,7 @@ class MirrorProbe:
 	var truncate := true
 	var lock_temp := false
 	var fail_publish := false
+	var fail_restore := false
 	var capacity := -1
 
 	func _replace_verified(path: String, content: PackedByteArray, snapshot: Dictionary) -> Dictionary:
@@ -23,6 +24,8 @@ class MirrorProbe:
 		return result
 
 	func _move_to_empty(source: String, destination: String) -> Error:
+		if fail_restore and source.ends_with(".bak"):
+			return ERR_CANT_OPEN
 		if fail_publish and source.ends_with(".tmp"):
 			return ERR_CANT_OPEN
 		return super._move_to_empty(source, destination)
@@ -95,6 +98,20 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("Failed temporary cleanup must report a dirty recovery.", recovery)
 	probe.truncate = false
 	probe.lock_temp = false
+	_remove_tree(root)
+	_write_text(short_file, "original")
+	snapshot[short_file].erase("cleanup_error")
+	probe.fail_publish = true
+	probe.lock_temp = true
+	probe.fail_restore = true
+	var interrupted_move := probe._replace_verified(short_file, "new".to_utf8_buffer(), snapshot[short_file])
+	var cleanup := probe._sync_error_after_rollback("publication failed", snapshot)
+	var details := str(cleanup.get("rollback_error", ""))
+	if interrupted_move.success or not cleanup.dirty or not details.contains(".tmp") or not details.contains(".bak"):
+		return _failure("Both cleanup failures must include the stranded paths.", cleanup)
+	probe.fail_publish = false
+	probe.lock_temp = false
+	probe.fail_restore = false
 	_remove_tree(root)
 	var journal := {}
 	for name in ["a", "b"]:
