@@ -267,8 +267,8 @@ func execute_async(tool_name: String, args: Dictionary) -> Dictionary:
 	MCPDebugBuffer.record("debug", "system", "tool_async: %s" % tool_name)
 	if tool_name == "runtime_diagnose" and bool(args.get("include_compile_errors", true)) and bridge.has_method("call_atomic_async"):
 		var build: Dictionary = await bridge.call_atomic_async("debug_dotnet", {"action": "build", "_process_scope": args.get("_process_scope")})
-		if bridge == null:
-			return {"success": false, "error": "Diagnostic session closed."}
+		if _is_closed():
+			return {"success": false, "error": tr("Diagnostic session closed.")}
 		return _execute_runtime_diagnose(args, build)
 	if tool_name == "project_lifecycle" and _project_lifecycle_action(args) != "start":
 		return execute(tool_name, args)
@@ -278,6 +278,9 @@ func execute_async(tool_name: String, args: Dictionary) -> Dictionary:
 
 
 # --- private helpers ---
+
+func _is_closed() -> bool:
+	return bridge == null or (bridge.has_method("is_closed") and bridge.is_closed())
 
 func _helpers():
 	if bridge_helpers != null:
@@ -1933,6 +1936,8 @@ func _execute_project_lifecycle_with_log_markers(args: Dictionary) -> Dictionary
 		return bridge.error("Failed to start project: %s" % str(run_result.get("error", "unknown")), _build_project_lifecycle_failure_context(custom_scene, run_result))
 	_project_lifecycle_timeout_token += 1
 	var validation: Dictionary = await _wait_for_runtime_log_marker(success_markers, failure_markers, baseline, timeout_ms, poll_interval_ms, log_tail)
+	if _is_closed():
+		return {"success": false, "error": tr("Project lifecycle session closed.")}
 	var stop_result: Dictionary = {}
 	if auto_stop:
 		stop_result = _stop_project_after_marker_validation(custom_scene if not custom_scene.is_empty() else "main", str(validation.get("status", "unknown")))
@@ -2015,6 +2020,8 @@ func _wait_for_runtime_log_marker(success_markers: Array[String], failure_marker
 	var started_ms := Time.get_ticks_msec()
 	var cursor_event_id := int(baseline.get("max_event_id", -1))
 	while Time.get_ticks_msec() - started_ms <= timeout_ms:
+		if _is_closed():
+			return {"status": "cancelled"}
 		var elapsed_ms := Time.get_ticks_msec() - started_ms
 		var recent_events := _fetch_runtime_log_events_after(cursor_event_id, log_tail)
 		cursor_event_id = _max_runtime_event_id(recent_events, cursor_event_id)

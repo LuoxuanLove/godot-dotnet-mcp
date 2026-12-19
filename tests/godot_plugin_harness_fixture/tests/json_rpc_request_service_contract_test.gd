@@ -12,11 +12,13 @@ class FakeCallbacks:
 	var last_log: Dictionary = {}
 	var delayed_route_entered := false
 	var build_scope
+	var scopes := []
 	var release_delayed_route := false
 
 	func route_json_rpc_async(method: String, params: Dictionary, id, has_id: bool) -> Dictionary:
 		if method == "tools/call" and params.get("name") == "system_runtime_diagnose":
 			build_scope = params.get("_process_scope")
+			scopes.append(build_scope)
 			delayed_route_entered = true
 			while not release_delayed_route:
 				await Engine.get_main_loop().process_frame
@@ -211,6 +213,8 @@ func run_case(_tree: SceneTree) -> Dictionary:
 
 	var delayed_request_id := "contract\nrequest%s" % "I".repeat(200)
 	var delayed_state := {"done": false, "response": {}}
+	var other_state := {"done": false, "response": {}}
+	_run_delayed_request(service, other_state, delayed_request_id, "other-session")
 	_run_delayed_request(service, delayed_state, delayed_request_id)
 	var wait_frames := 0
 	while not callbacks.delayed_route_entered and wait_frames < 30:
@@ -231,6 +235,8 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var cancellation_log := str(callbacks.last_log.get("message", ""))
 	if callbacks.build_scope == null or not callbacks.build_scope.expired():
 		return _failure("The routed build scope must be cancelled before the tool completes.")
+	if callbacks.scopes.size() != 2 or callbacks.scopes[0].expired():
+		return _failure("A different session must retain its own request with the same ID.")
 	if not cancellation_log.begins_with("Request cancelled by client: ") or cancellation_log.find("(pending)") == -1:
 		return _failure("JSON-RPC request service should log sanitized cancellation context.")
 	if cancellation_log.find("String:contract request") == -1 or cancellation_log.find("contract reason%s" % "S".repeat(20)) == -1:
@@ -265,13 +271,13 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	}
 
 
-func _run_delayed_request(service, state: Dictionary, request_id) -> void:
+func _run_delayed_request(service, state: Dictionary, request_id, session_id: String = "") -> void:
 	state["response"] = await service.handle_request_async(JSON.stringify({
 		"jsonrpc": "2.0",
 		"id": request_id,
 		"method": "tools/call",
 		"params": {"name": "system_runtime_diagnose"}
-	}))
+	}), session_id)
 	state["done"] = true
 
 

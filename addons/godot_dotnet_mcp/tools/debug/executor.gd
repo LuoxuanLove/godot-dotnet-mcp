@@ -17,6 +17,7 @@ var _active_build_requests := 0
 # The public executor and the system atomic bridge use separate instances.
 static var _last_dotnet_result: Dictionary = {}
 static var _build_generation := 0
+static var _published_generation := 0
 
 func get_tools() -> Array[Dictionary]:
 	return [
@@ -593,7 +594,8 @@ func _execute_dotnet_async(args: Dictionary) -> Dictionary:
 
 	var data = command_result.get("data", {})
 	if action == "build":
-		if admission.get("generation") == _build_generation and not _disposed and (scope == null or not scope.expired()):
+		if int(admission.get("generation", 0)) > _published_generation and not _disposed and (scope == null or not scope.expired()):
+			_published_generation = int(admission.generation)
 			_last_dotnet_result = data.duplicate(true)
 			_last_dotnet_result["recorded_at_unix"] = int(Time.get_unix_time_from_system())
 		if int(data.get("exit_code", 1)) != 0:

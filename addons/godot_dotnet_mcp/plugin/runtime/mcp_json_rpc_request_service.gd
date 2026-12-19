@@ -12,7 +12,6 @@ var _route_json_rpc_async := Callable()
 var _build_json_rpc_error := Callable()
 var _emit_request_received := Callable()
 var _log := Callable()
-var _cancelled_request_ids: Dictionary = {}
 var _pending_request_ids: Dictionary = {}
 
 
@@ -31,14 +30,13 @@ func dispose() -> void:
 	_build_json_rpc_error = Callable()
 	_emit_request_received = Callable()
 	_log = Callable()
-	_cancelled_request_ids.clear()
 	for pending in _pending_request_ids.values():
 		if pending is ProcessRunner.Request:
 			pending.cancelled = true
 	_pending_request_ids.clear()
 
 
-func handle_request_async(body: String) -> Dictionary:
+func handle_request_async(body: String, session_id: String = "") -> Dictionary:
 	_log_message("Parsing request body (%d bytes)" % body.length(), "debug")
 	var json = JSON.new()
 	var error = json.parse(body)
@@ -74,7 +72,7 @@ func handle_request_async(body: String) -> Dictionary:
 
 	if not has_id and method == "notifications/cancelled":
 		var notification_params := params as Dictionary
-		_mark_cancelled_request(notification_params)
+		_mark_cancelled_request(notification_params, session_id)
 		return {"status": 202, "_no_body": true}
 
 	_log_message(
@@ -89,16 +87,18 @@ func handle_request_async(body: String) -> Dictionary:
 
 	if _route_json_rpc_async.is_valid():
 		if has_id:
-			var id_key := _request_id_key(id)
+			var id_key := JSON.stringify([session_id, _request_id_key(id)])
+			if _pending_request_ids.has(id_key):
+				return _build_error(-32600, tr("Request ID already in use in this session."), id)
 			var scope := ProcessRunner.Request.new()
 			_pending_request_ids[id_key] = scope
 			if method == "tools/call" and params.get("name") in ["system_runtime_diagnose", "debug_dotnet"]:
 				params = params.duplicate()
 				params["_process_scope"] = scope
 			var routed_response: Dictionary = await _route_json_rpc_async.call(method, params, id, has_id)
-			_pending_request_ids.erase(id_key)
-			if _cancelled_request_ids.has(id_key):
-				_cancelled_request_ids.erase(id_key)
+			if _pending_request_ids.get(id_key) == scope:
+				_pending_request_ids.erase(id_key)
+			if scope.cancelled:
 				return _build_error(-32800, "Request cancelled", id)
 			return routed_response
 		return await _route_json_rpc_async.call(method, params, id, has_id)
@@ -133,7 +133,7 @@ func _is_valid_json_rpc_id(id) -> bool:
 	return false
 
 
-func _mark_cancelled_request(params: Dictionary) -> void:
+func _mark_cancelled_request(params: Dictionary, session_id: String) -> void:
 	if not params.has("requestId"):
 		_log_message("Cancellation notification missing requestId.", "debug")
 		return
@@ -141,15 +141,14 @@ func _mark_cancelled_request(params: Dictionary) -> void:
 	if not _is_valid_json_rpc_id(id):
 		_log_message("Cancellation notification ignored invalid requestId.", "debug")
 		return
-	var id_key := _request_id_key(id)
-	var id_log_key := _sanitize_client_log_field(id_key)
+	var id_key := JSON.stringify([session_id, _request_id_key(id)])
+	var id_log_key := _sanitize_client_log_field(_request_id_key(id))
 	var reason := _sanitize_client_log_field(params.get("reason", ""))
 	var status := "pending" if _pending_request_ids.has(id_key) else "not_pending"
 	if status == "pending":
 		var scope = _pending_request_ids[id_key]
 		if scope is ProcessRunner.Request:
 			scope.cancelled = true
-		_cancelled_request_ids[id_key] = true
 	if reason.is_empty():
 		_log_message("Request cancelled by client: %s (%s)" % [id_log_key, status], "debug")
 	else:

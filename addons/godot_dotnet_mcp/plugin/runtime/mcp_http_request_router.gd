@@ -108,7 +108,10 @@ func route_request_async(method: String, path: String, request_body: String, hea
 		var terminated_guard := _validate_mcp_session_active(normalized_headers)
 		if not terminated_guard.is_empty():
 			return _attach_cors_headers(_attach_mcp_transport_headers(terminated_guard, normalized_headers), origin, path)
-		response = await _call_async(_handle_mcp_request_async, [request_body], {"error": "MCP request handler is unavailable", "status": 500})
+		var dispatch_args := [request_body]
+		if _handle_mcp_request_async.is_valid() and _handle_mcp_request_async.get_argument_count() >= 2:
+			dispatch_args.append(str(normalized_headers.get("mcp-session-id", "")).strip_edges())
+		response = await _call_async(_handle_mcp_request_async, dispatch_args, {"error": "MCP request handler is unavailable", "status": 500})
 		if _prefers_sse_response(str(normalized_headers.get("accept", ""))) and _is_json_rpc_message(response):
 			return _attach_cors_headers(_attach_mcp_transport_headers(_build_mcp_post_sse_response(normalized_headers, response), normalized_headers), origin, path)
 		return _attach_cors_headers(_attach_mcp_transport_headers(response, normalized_headers), origin, path)

@@ -528,7 +528,8 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	if not bool(project_state.get("success", false)):
 		return _failure("project_state did not succeed through the split system project executor.")
 	var project_state_data = project_state.get("data", {})
-	var runtime_only: Dictionary = executor._build_project_state_runtime_section(project_state_data)
+	var runtime_projection: Dictionary = executor.execute("project_state", {"sections": ["runtime"]})
+	var runtime_only: Dictionary = runtime_projection.data.sections.runtime
 	if not runtime_only.compile_diagnostics_available or runtime_only.compile_diagnostics_source != "last_explicit_build":
 		return _failure("Runtime-only snapshots must carry compile diagnostic availability and provenance.")
 	if not (project_state_data is Dictionary):

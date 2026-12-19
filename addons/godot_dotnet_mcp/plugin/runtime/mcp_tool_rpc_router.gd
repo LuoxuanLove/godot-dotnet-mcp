@@ -69,7 +69,7 @@ class ToolCallTask:
 	func release_payload() -> void:
 		var scope = _arguments.get("_process_scope")
 		if not completed and scope is ProcessRunner.Request:
-			scope.cancelled = true
+			scope.retired = true
 		_loader = null
 		_category = ""
 		_tool_name = ""

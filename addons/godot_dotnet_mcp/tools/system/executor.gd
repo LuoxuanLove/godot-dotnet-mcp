@@ -44,8 +44,6 @@ func _init() -> void:
 func dispose() -> void:
 	if _bridge != null:
 		_bridge.shutdown()
-	for impl in _impls:
-		impl.bridge = null
 	_impls.clear()
 	_runtime_context.clear()
 

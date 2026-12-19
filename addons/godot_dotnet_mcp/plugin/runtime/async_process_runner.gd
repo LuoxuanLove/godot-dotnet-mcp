@@ -11,10 +11,11 @@ class Request:
 	extends RefCounted
 
 	var cancelled := false
+	var retired := false
 	var deadline := 0
 
 	func expired() -> bool:
-		return cancelled or (deadline > 0 and Time.get_ticks_msec() >= deadline)
+		return cancelled or retired or (deadline > 0 and Time.get_ticks_msec() >= deadline)
 
 
 var _active_processes: Dictionary = {}
@@ -38,7 +39,10 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 	if pid <= 0:
 		return {"success": false, "error": tr("Failed to start process."), "data": {"pid": pid}}
 	var generation := _generation
-	_active_processes[pid] = true
+	var image := executable.get_file().to_lower()
+	var terminate_tree := OS.get_name() == "Windows" and image in ["cmd.exe", "dotnet", "dotnet.exe"]
+	var job := {"tree": terminate_tree, "stopping": false, "terminator": -1, "error": OK}
+	_active_processes[pid] = job
 	if on_started.is_valid():
 		on_started.call()
 	var started := Time.get_ticks_msec()
@@ -56,24 +60,22 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 		truncated = _read_output(process.get("stdio"), stdout) or truncated
 		truncated = _read_output(process.get("stderr"), stderr) or truncated
 		await tree.process_frame
-	var kill_error := OK
 	if OS.is_process_running(pid):
-		if OS.get_name() == "Windows" and executable.to_lower().ends_with("cmd.exe"):
-			# The tracked batch interpreter owns the configuration worker.
-			var system_dir := OS.get_environment("SystemRoot").path_join("System32")
-			var terminator := OS.create_process(system_dir.path_join("taskkill.exe"), PackedStringArray(["/PID", str(pid), "/T", "/F"]))
-			var stop_deadline := Time.get_ticks_msec() + EXIT_CONFIRMATION_MSEC
-			while terminator > 0 and OS.is_process_running(terminator) and Time.get_ticks_msec() < stop_deadline:
-				await tree.process_frame
-			if terminator <= 0 or OS.get_process_exit_code(terminator) != 0:
-				kill_error = FAILED
-		if OS.is_process_running(pid):
-			var parent_error := OS.kill(pid)
-			if kill_error == OK:
-				kill_error = parent_error
+		_begin_stop(pid, job)
+	if job.stopping:
+		var terminator: int = job.terminator
+		var stop_deadline := Time.get_ticks_msec() + EXIT_CONFIRMATION_MSEC
+		while terminator > 0 and OS.is_process_running(terminator) and Time.get_ticks_msec() < stop_deadline:
+			await tree.process_frame
+		if job.tree and (terminator <= 0 or OS.get_process_exit_code(terminator) != 0):
+			job.error = FAILED
+		if OS.is_process_running(pid) and job.tree:
+			OS.kill(pid)
+			job.error = FAILED
 		var exit_deadline := Time.get_ticks_msec() + EXIT_CONFIRMATION_MSEC
 		while OS.is_process_running(pid) and Time.get_ticks_msec() < exit_deadline:
 			await tree.process_frame
+	var kill_error: int = job.error
 	var still_running := OS.is_process_running(pid)
 	var exit_code := OS.get_process_exit_code(pid) if not still_running else -1
 	if not still_running:
@@ -117,6 +119,25 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 
 func cancel_all() -> void:
 	_generation += 1
+	# Plugin shutdown can be the final frame. Initiate termination immediately.
+	for pid in _active_processes:
+		if OS.is_process_running(pid):
+			_begin_stop(pid, _active_processes[pid])
+
+
+func _begin_stop(pid: int, job: Dictionary) -> void:
+	if job.stopping:
+		return
+	job.stopping = true
+	if job.tree:
+		var system_dir := OS.get_environment("SystemRoot").path_join("System32")
+		job.terminator = OS.create_process(system_dir.path_join("taskkill.exe"), PackedStringArray(["/PID", str(pid), "/T", "/F"]))
+		if job.terminator > 0:
+			return
+		job.error = FAILED
+	var error := OS.kill(pid)
+	if error != OK:
+		job.error = error
 
 
 func _reap_late_exit(pid: int, tree: SceneTree) -> void:
