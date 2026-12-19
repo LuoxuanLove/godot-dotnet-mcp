@@ -32,20 +32,6 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("HTTP server did not expose the loader-owned GDScript LSP diagnostics service.")
 	if http_service != http_loader.get_gdscript_lsp_diagnostics_service():
 		return _failure("HTTP server should expose the exact diagnostics service instance owned by the loader adapter.")
-	var shared = _http_server.get_initialized_tool_loader()
-	if shared == null or not shared.is_tool_exposed("system_editor_state"):
-		return _failure("Both transports must receive an initialized loader on cold startup.")
-	var companion = StdioServerScript.new()
-	companion.initialize(shared, false)
-	companion.set_loader_provider(Callable(_http_server, "get_initialized_tool_loader"))
-	companion.set_stdout_writes_suppressed_for_testing(true)
-	_http_server.reinitialize(0, "127.0.0.1", false, [], "tool_soft_reload")
-	await companion._handle_request(JSON.stringify({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
-	var refreshed = companion.get("_tool_loader")
-	companion.dispose()
-	companion.free()
-	if refreshed == shared or refreshed != _http_server.get_initialized_tool_loader():
-		return _failure("Stdio must follow HTTP loader replacement before dispatch.")
 
 	var tool_access_provider = DefaultToolAccessProviderScript.new()
 	tool_access_provider.configure({

@@ -37,6 +37,34 @@ class FakeActivityRegistry:
 
 
 func run_case(_tree: SceneTree) -> Dictionary:
+	var http = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_http_server.gd").new()
+	var stdio = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_stdio_server.gd").new()
+	var controller = preload("res://addons/godot_dotnet_mcp/plugin/runtime/server_runtime_controller.gd").new()
+	controller.set("_server", http)
+	controller.set("_stdio_server", stdio)
+	http.initialize(0, "127.0.0.1", false)
+	var shared = http.get_initialized_tool_loader()
+	if shared == null or not shared.is_tool_exposed("system_editor_state"):
+		controller.detach()
+		return _failure("The first transport lookup must initialize tool definitions.")
+	stdio.initialize(shared, false)
+	stdio.set_loader_provider(Callable(http, "get_initialized_tool_loader"))
+	stdio.set_stdout_writes_suppressed_for_testing(true)
+	controller.set_disabled_tools(["system_editor_state"])
+	var disabled: bool = stdio._is_stdio_tool_disabled("system_editor_state")
+	controller.set_disabled_tools([])
+	var enabled: bool = not stdio._is_stdio_tool_disabled("system_editor_state") and shared.is_tool_exposed("system_editor_state")
+	http.reinitialize(0, "127.0.0.1", false, [], "tool_soft_reload")
+	await stdio._handle_request(JSON.stringify({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
+	var refreshed = stdio.get("_tool_loader")
+	var follows_reload: bool = refreshed != shared and refreshed == http.get_initialized_tool_loader()
+	stdio.start()
+	controller.reinitialize({"transport_mode": "http"})
+	var stdio_stopped: bool = not stdio.is_running()
+	controller.detach()
+	if not disabled or not enabled or not follows_reload or not stdio_stopped:
+		return _failure("Stdio must follow enablement and reloads, then stop when switching to HTTP.")
+
 	var supervisor = CountingSupervisor.new()
 	supervisor.set("_tool_loader_initialized", true)
 	supervisor.set("_tool_loader_status", "no_visible_tools")
