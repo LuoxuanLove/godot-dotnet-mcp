@@ -374,13 +374,15 @@ func _build_editor_log_payload(resource_uri: String, action: String, args: Dicti
 	var log_args := args.duplicate()
 	log_args["action"] = action
 	var result = loader.execute_tool("debug", "editor_log", log_args)
+	payload["toolLoaderStatus"] = _get_loader_status_safe()
 	if not (result is Dictionary):
 		payload["error"] = _text("mcp_log_invalid_reply", "Editor log reader returned an invalid response.")
 		return payload
 	var result_dict := result as Dictionary
 	if not bool(result_dict.get("success", false)):
 		var fallback := _text("mcp_log_read_failed", "Editor log reader failed.")
-		payload["error"] = _redact_sensitive_text(str(result_dict.get("error", result_dict.get("message", fallback))))
+		var message := str(result_dict.get("error", result_dict.get("message", fallback)))
+		payload["error"] = fallback if message.begins_with("EditorLog not accessible") else _redact_sensitive_text(message)
 		payload["details"] = _redact_sensitive_value(result_dict.get("data", {}))
 		return payload
 	payload["available"] = true
@@ -390,7 +392,6 @@ func _build_editor_log_payload(resource_uri: String, action: String, args: Dicti
 			payload[str(key)] = _redact_sensitive_value((data as Dictionary)[key])
 	else:
 		payload["data"] = _redact_sensitive_value(data)
-	payload["toolLoaderStatus"] = _get_loader_status_safe()
 	return payload
 
 
@@ -543,7 +544,9 @@ func _redact_sensitive_value(value, activity: bool = false):
 				var key_text := str(key)
 				if activity and key_text in ["connection_id", "request_id", "agent_context", "scene", "script", "path", "source", "dest"]:
 					continue
-				if _is_sensitive_key(key_text):
+				if activity and key_text == "error" and not str(value[key]).is_empty():
+					redacted[key_text] = REDACTED_VALUE
+				elif _is_sensitive_key(key_text):
 					redacted[key_text] = REDACTED_VALUE
 				else:
 					redacted[key_text] = _redact_sensitive_value(value[key], activity)
@@ -625,15 +628,22 @@ func _redact_after_key_delimiter(text: String, key: String) -> String:
 			search_from = key_index + key.length()
 			continue
 		var value_start := delimiter_index + 1
-		while value_start < result.length():
-			var start_ch := result.substr(value_start, 1)
-			if start_ch != " " and start_ch != "\t" and start_ch != "\"" and start_ch != "'":
-				break
+		while value_start < result.length() and result.substr(value_start, 1) in [" ", "\t"]:
 			value_start += 1
+		var quote := result.substr(value_start, 1)
+		if quote in ["\"", "'"]:
+			value_start += 1
+		else:
+			quote = ""
 		var value_end := value_start
 		while value_end < result.length():
 			var ch := result.substr(value_end, 1)
-			if ch == "\n" or ch == "\r" or ch == ";" or ch == "," or ch == "&" or ch == "\"" or ch == "'":
+			if not quote.is_empty():
+				if ch == quote:
+					break
+				if ch == "\\" and value_end + 1 < result.length():
+					value_end += 1
+			elif ch in ["\n", "\r", ";", ",", "&", "\"", "'"]:
 				break
 			value_end += 1
 		result = result.substr(0, value_start) + REDACTED_VALUE + result.substr(value_end)

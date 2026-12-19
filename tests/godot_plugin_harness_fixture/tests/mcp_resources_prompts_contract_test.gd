@@ -92,13 +92,15 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var output := Node.new()
 	output.name = "Output"
 	var label := RichTextLabel.new()
-	label.text = "Contract output\nWARNING: diagnostic fixture"
+	label.text = "Contract output\nWARNING: diagnostic fixture\n{\"password\":\"sample,private-tail & more\"}"
 	output.add_child(label)
 	_tree.root.add_child(output)
 	var first_read := await _read_json_resource(EDITOR_LOG_OUTPUT_URI, 901)
 	var error_read := await _read_json_resource(EDITOR_LOG_ERRORS_URI, 902)
 	output.free()
 	var lines: Array = first_read.get("payload", {}).get("lines", [])
+	if JSON.stringify(lines).contains("private-tail"):
+		return _failure("Quoted credentials must be masked through their closing quote.")
 	if not first_read.get("payload", {}).get("available", false) or not lines.has("Contract output"):
 		return _failure("A first log resource read must initialize the loader and return Output lines.")
 	if error_read.get("payload", {}).get("error_count", 0) != 1:
@@ -403,7 +405,7 @@ func run_case(_tree: SceneTree) -> Dictionary:
 
 	var registry = _server.get("_service_bundle").get("_tool_activity_registry")
 	var private_call: Dictionary = registry.begin_call("debug_probe", "debug", "probe", {"path": "private-path"}, {"task": "private-task"}, {"request_id": "private-request"})
-	registry.finish_call(private_call.call_id, false, "token=private-token")
+	registry.finish_call(private_call.call_id, false, "private-name@example.invalid: res://private-scope/Absent.gd")
 	for uri in [ACTIVITY_STATUS_URI, ACTIVITY_RECENT_URI, "godot-dotnet-mcp://activity/call/" + private_call.call_id]:
 		var activity_record := await _read_json_resource(uri, 903)
 		var serialized := JSON.stringify(activity_record)
