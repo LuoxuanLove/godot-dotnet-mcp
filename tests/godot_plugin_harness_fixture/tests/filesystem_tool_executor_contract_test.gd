@@ -8,13 +8,13 @@ const TEMP_ROOT := "res://Tmp/godot_dotnet_mcp_filesystem_contracts"
 class SwitchBeforeAppend:
 	extends FilesystemExecutorScript
 
-	func _open_append(path: String) -> FileAccess:
+	func _open_existing(path: String) -> FileAccess:
 		var replacement := FileAccess.open(path, FileAccess.WRITE)
 		if replacement == null:
 			return null
 		replacement.store_buffer(PackedByteArray([65, 0, 66]))
 		replacement.close()
-		return super._open_append(path)
+		return super._open_existing(path)
 
 
 class ConcurrentEditProbe:
@@ -380,10 +380,23 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		"path": TEMP_ROOT, "filter": "*.failed", "recursive": false
 	})
 	var info: Dictionary = partial.get("data", {})
-	if partial.get("success", true) or not info.get("partial_write", false) or info.get("error_code", OK) == OK or info.get("modified_files") != [single]:
-		return _failure("Failed replacement must account for its truncated target.")
-	if not FileAccess.file_exists(single) or not FileAccess.get_file_as_bytes(single).is_empty():
-		return _failure("The simulated failed store must leave the expected empty file.")
+	if partial.get("success", true) or info.get("partial_write", true) or info.get("error_code", OK) == OK or info.get("modified_files") != []:
+		return _failure("Failed replacement must report the actual disk state.")
+	if FileAccess.get_file_as_string(single) != "old":
+		return _failure("A failed store with no bytes written must preserve the existing file.")
+	for tool in ["file_write", "search"]:
+		var seed: Dictionary = executor.execute("file_write", {"action": "write", "path": single, "content": "old"})
+		if not seed.get("success", false):
+			return _failure("Could not prepare the switch-before-open fixture.")
+		var args := {"action": "write", "path": single, "content": "x"}
+		if tool == "search":
+			args = {"action": "find_and_replace", "find": "old", "replace": "x", "path": TEMP_ROOT, "filter": "*.failed", "recursive": false}
+		var result: Dictionary = SwitchBeforeAppend.new().execute(tool, args)
+		if result.get("success", true) or FileAccess.get_file_as_bytes(single) != PackedByteArray([65, 0, 66]):
+			return _failure("A changed target must survive " + tool)
+		var clean := DirAccess.remove_absolute(ProjectSettings.globalize_path(single))
+		if clean != OK:
+			return _failure("Could not clean the switch-before-open fixture.")
 
 	return {
 		"name": "filesystem_tool_executor_contracts",

@@ -575,17 +575,13 @@ func _write_validated_text(path: String, content: String, validation: Dictionary
 	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(dir_path)):
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir_path))
 
-	if not _filesystem_path_utils.matches_text_snapshot(path, validation):
-		return _error(tr("File changed before writing: %s") % path)
-	var file := FileAccess.open(path, FileAccess.WRITE)
+	var file := _open_validated_target(path, validation)
 	if not file:
 		return _error(tr("Cannot write file: %s") % path)
 
-	var stored := _store_text(file, content)
-	file.flush()
-	var write_error := file.get_error()
+	var write_error := _replace_text(file, content)
 	file.close()
-	if not stored or write_error != OK:
+	if write_error != OK:
 		return _error(tr("Cannot write file: %s") % path)
 
 	# Refresh filesystem
@@ -603,8 +599,36 @@ func _store_text(file: FileAccess, content: String) -> bool:
 	return file.store_string(content)
 
 
-func _open_append(path: String) -> FileAccess:
+func _open_existing(path: String) -> FileAccess:
 	return FileAccess.open(path, FileAccess.READ_WRITE)
+
+
+func _open_validated_target(path: String, validation: Dictionary) -> FileAccess:
+	if not validation.has("source_digest"):
+		if not _filesystem_path_utils.matches_text_snapshot(path, validation):
+			return null
+		return FileAccess.open(path, FileAccess.WRITE)
+	if not _filesystem_path_utils.validate_project_path(path, false).get("success", false):
+		return null
+	var file := _open_existing(path)
+	if file != null and not _filesystem_path_utils.matches_text_handle(file, validation):
+		file.close()
+		return null
+	return file
+
+
+func _replace_text(file: FileAccess, content: String) -> Error:
+	file.seek(0)
+	if not _store_text(file, content):
+		return ERR_FILE_CANT_WRITE
+	var end := file.get_position()
+	file.flush()
+	var error := file.get_error()
+	if error != OK:
+		return error
+	if file.get_length() > end:
+		return file.resize(end)
+	return OK
 
 
 func _append_file(path: String, content: String) -> Dictionary:
@@ -625,14 +649,9 @@ func _append_file(path: String, content: String) -> Dictionary:
 	var protected_error := _guard_protected_plugin_write(path)
 	if not protected_error.is_empty():
 		return protected_error
-	if not _filesystem_path_utils.validate_project_path(path, false).get("success", false):
-		return _error(tr("File changed before writing: %s") % path)
-	var file := _open_append(path)
+	var file := _open_validated_target(path, text_path_result)
 	if file == null:
 		return _error(tr("Cannot append to file: %s") % path)
-	if not _filesystem_path_utils.matches_append_handle(file, text_path_result):
-		file.close()
-		return _error(tr("File changed before writing: %s") % path)
 	file.seek_end()
 	var stored := _store_text(file, content)
 	file.flush()
@@ -1059,32 +1078,25 @@ func _find_and_replace(find: String, replace: String, path: String, filter: Stri
 	var modified_files: Array[String] = []
 	for pending_write in pending_writes:
 		var file_path := str(pending_write.get("path", ""))
-		if not _filesystem_path_utils.matches_text_snapshot(file_path, pending_write.validation):
-			return _error(tr("File changed before replacement: %s") % file_path, {
-				"path": file_path,
-				"partial_write": not modified_files.is_empty(),
-				"modified_files": modified_files
-			})
-		var write_file = FileAccess.open(file_path, FileAccess.WRITE)
+		var write_file := _open_validated_target(file_path, pending_write.validation)
 		if not write_file:
 			return _error("Failed to open file for replacement write: %s" % file_path, {
 				"path": file_path,
 				"partial_write": not modified_files.is_empty(),
 				"modified_files": modified_files
 			})
-		var stored := _store_text(write_file, str(pending_write.get("content", "")))
-		write_file.flush()
-		var write_error := write_file.get_error()
+		var write_error := _replace_text(write_file, str(pending_write.content))
 		write_file.close()
-		# WRITE already truncated this target, even if the store failed.
-		modified_files.append(file_path)
-		if not stored or write_error != OK:
+		if write_error != OK:
+			if not _filesystem_path_utils.matches_text_snapshot(file_path, pending_write.validation):
+				modified_files.append(file_path)
 			return _error(tr("Failed to write replacement content: %s") % file_path, {
 				"path": file_path,
-				"error_code": write_error if write_error != OK else ERR_FILE_CANT_WRITE,
-				"partial_write": true,
+				"error_code": write_error,
+				"partial_write": not modified_files.is_empty(),
 				"modified_files": modified_files
 			})
+		modified_files.append(file_path)
 
 	# Refresh filesystem
 	var fs = _get_filesystem()

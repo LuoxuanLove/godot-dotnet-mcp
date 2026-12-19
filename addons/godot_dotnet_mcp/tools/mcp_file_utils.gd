@@ -171,7 +171,7 @@ func _looks_like_text_file(path: String, scan_all: bool, validation: Dictionary,
 	return valid
 
 
-func matches_append_handle(file: FileAccess, validation: Dictionary) -> bool:
+func matches_text_handle(file: FileAccess, validation: Dictionary) -> bool:
 	var actual := {}
 	return _scan_text(file, true, actual, false, false) and actual.source_digest == validation.source_digest
 
