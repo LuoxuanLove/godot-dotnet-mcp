@@ -105,6 +105,20 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		if source.find(required) == -1:
 			return _failure("PluginUpdateSyncMirrorService should expose rollback-backed mirror sync internals: %s" % required)
 	var rollback_state := {}
+	var archive_state := {}
+	for name in ["existing.gd", "fresh.gd"]:
+		var edit_path := root.path_join(name)
+		if name == "existing.gd":
+			_write_text(edit_path, "before")
+		service._remember_rollback_state(archive_state, edit_path)
+		archive_state[edit_path]["written"] = "archive".to_utf8_buffer()
+		_write_text(edit_path, "concurrent")
+	var edit_result: Dictionary = service._sync_error_after_rollback("interrupted", archive_state)
+	if not edit_result.dirty or edit_result.recovered:
+		return _failure("Concurrent edits must cause a dirty recovery.")
+	for name in ["existing.gd", "fresh.gd"]:
+		if FileAccess.get_file_as_string(root.path_join(name)) != "concurrent":
+			return _failure("Recovery must preserve concurrently edited new and existing files.")
 	var target_path := "res://tests_tmp/plugin_update_sync_mirror_service_contract/restore_target.gd"
 	var survivor_path := "res://tests_tmp/plugin_update_sync_mirror_service_contract/survivor.gd"
 	_remove_tree("res://tests_tmp/plugin_update_sync_mirror_service_contract")

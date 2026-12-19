@@ -1548,9 +1548,12 @@ func _run_update_linked_parent_contract(archive_path: String) -> Dictionary:
 	var link := fixture.path_join("project/addons")
 	var sentinel := target.path_join("godot_dotnet_mcp/tools/node_tools.gd")
 	_write_text(sentinel, "untouched")
-	if not _create_directory_link(link, target):
+	if not _create_directory_link(link, target, false):
 		_remove_tree(fixture)
 		return {"success": true, "skipped": "No directory link support"}
+	if not _is_link_path(link):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(link))
+		return _failure("The operating system created the link but the directory API missed it.")
 	var probe := MirrorSyncProbePlugin.new()
 	probe.addon_root = link.path_join("godot_dotnet_mcp")
 	var sync: Dictionary = probe._sync_update_archive_to_addon(archive_path)
@@ -1677,7 +1680,7 @@ func _write_text(path: String, content: String) -> void:
 		file.close()
 
 
-func _create_directory_link(link_path: String, target_path: String) -> bool:
+func _create_directory_link(link_path: String, target_path: String, verify: bool = true) -> bool:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(link_path.get_base_dir()))
 	var absolute_link := ProjectSettings.globalize_path(link_path)
 	var absolute_target := ProjectSettings.globalize_path(target_path)
@@ -1692,7 +1695,7 @@ func _create_directory_link(link_path: String, target_path: String) -> bool:
 		exit_code = OS.execute("ln", ["-s", absolute_target, absolute_link], output, true)
 	if exit_code != 0:
 		return false
-	if _is_link_path(link_path):
+	if not verify or _is_link_path(link_path):
 		return true
 	DirAccess.remove_absolute(absolute_link)
 	return false

@@ -124,10 +124,13 @@ func sync_archive_to_addon(archive_path: String, addon_root_path: String) -> Dic
 			return _sync_error_after_rollback(str(backup_result.get("error", "Failed to prepare rollback state for %s." % target_path)), rollback_state)
 		var output := FileAccess.open(target_path, FileAccess.WRITE)
 		if output == null:
+			if not rollback_state[target_path].has("written"):
+				rollback_state.erase(target_path)
 			reader.close()
 			return _sync_error_after_rollback("Failed to write %s: %s" % [target_path, FileAccess.get_open_error()], rollback_state)
 		output.store_buffer(content)
 		output.close()
+		rollback_state[target_path]["written"] = content
 		var verify = FileAccess.get_file_as_bytes(target_path)
 		var verify_error := FileAccess.get_open_error()
 		if verify != content or verify_error != OK:
@@ -367,6 +370,16 @@ func _rollback_written_files(rollback_state: Dictionary) -> Dictionary:
 		if not _valid_project_path(str(target_path)):
 			errors.append(tr("Unsafe rollback path: %s") % target_path)
 			continue
+		if state.has("written"):
+			if not FileAccess.file_exists(target_path):
+				if existed or DirAccess.dir_exists_absolute(absolute_path):
+					errors.append(tr("Rollback target changed during update: %s") % target_path)
+				continue
+			var current := FileAccess.get_file_as_bytes(target_path)
+			if FileAccess.get_open_error() != OK or current != state.written:
+				if not existed or current != content or FileAccess.get_open_error() != OK:
+					errors.append(tr("Preserved a concurrent edit during recovery: %s") % target_path)
+				continue
 		if was_directory:
 			if DirAccess.make_dir_recursive_absolute(absolute_path) != OK:
 				errors.append(tr("Failed to restore directory: %s") % target_path)
