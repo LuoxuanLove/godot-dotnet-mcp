@@ -121,7 +121,15 @@ func get_gdscript_lsp_diagnostics_service():
 
 
 func _process(_delta: float) -> void:
-	if _enabled and not _processing_stdin:
+	if not _enabled:
+		return
+	if _loader_provider.is_valid():
+		_tool_loader = _loader_provider.call()
+	if _tool_loader != null and _tool_loader.has_method("tick_transport"):
+		_tool_loader.tick_transport(_delta)
+	elif _tool_loader != null and _tool_loader.has_method("tick"):
+		_tool_loader.tick(_delta)
+	if not _processing_stdin:
 		_processing_stdin = true
 		var generation := _transport_generation
 		var frames_processed := 0
@@ -150,10 +158,6 @@ func _process(_delta: float) -> void:
 			if not read_any:
 				break
 		_processing_stdin = false
-
-	if _tool_loader != null and _tool_loader.has_method("tick"):
-		_tool_loader.tick(_delta)
-
 
 func _try_parse_frame(generation: int) -> bool:
 	if _stdio_framing_mode == STDIO_FRAMING_LEGACY_CONTENT_LENGTH:

@@ -94,13 +94,25 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	loader.set_tool_activity_registry(activity_registry)
 	supervisor.set("_tool_loader", loader)
 	supervisor.tick(0.016)
+	loader.tick_transport(0.016)
 	if activity_registry.sweep_calls != 1:
-		return _failure("Tool loader supervisor tick should sweep stale tool activity records through the shared loader tick path.")
+		return _failure("HTTP and stdio must advance their shared loader only once per editor frame.")
+	await _tree.process_frame
+	var stopped = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_stdio_server.gd").new()
+	stopped.initialize(loader, false)
+	stopped.stop()
+	await stopped._process(0.016)
+	stopped.free()
+	if activity_registry.sweep_calls != 1:
+		return _failure("Stopped stdio must not tick the loader.")
+	loader.tick_transport(0.016)
+	if activity_registry.sweep_calls != 2:
+		return _failure("Transport ticking must resume on the next frame.")
 	loader.shutdown()
 	var stdio_loader = ToolLoaderScript.new()
 	stdio_loader.set_tool_activity_registry(activity_registry)
 	stdio_loader.tick(0.016)
-	if activity_registry.sweep_calls != 2:
+	if activity_registry.sweep_calls != 3:
 		return _failure("Direct shared tool loader ticks should sweep stale tool activity records for stdio callers.")
 	stdio_loader.shutdown()
 

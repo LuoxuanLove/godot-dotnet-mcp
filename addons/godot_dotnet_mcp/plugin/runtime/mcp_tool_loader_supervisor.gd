@@ -103,8 +103,8 @@ func set_tool_activity_registry(registry) -> void:
 
 
 func tick(delta: float) -> void:
-	if _tool_loader != null and _tool_loader.has_method("tick"):
-		_tool_loader.tick(delta)
+	if _tool_loader != null:
+		_tool_loader.tick_transport(delta)
 
 
 func get_status() -> Dictionary:
