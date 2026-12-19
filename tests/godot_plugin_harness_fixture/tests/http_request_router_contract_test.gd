@@ -173,7 +173,9 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	if remaining_events.size() != 1 or not remaining_events[0].data.contains("文"):
 		return _failure("Remaining replay events must continue at the first unsent cursor.")
 	router.set_allowed_cors_origins(["http://localhost:5173"])
-	router.set_allowed_hosts(["10.0.0.8", "127.0.0.2"])
+	router.set_allowed_hosts(["10.0.0.8", "127.0.0.2", "0:0:0:0:0:0:0:1", "1::1"])
+	if not router._build_sse_endpoint_event({"host": "[1::1]:3000"}).is_empty():
+		return _failure("Nonzero IPv6 prefixes must not be treated as loopback.")
 	for authority in ["127.0.0.1:3000@example.org", "[::1]@example.org", "localhost:65536", "localhost:", "localhost:3/path", "localhost:1#fragment"]:
 		var rejected: Dictionary = await router.route_request_async("GET", "/mcp", "", {"host": authority})
 		if rejected.get("status") != 403 or not router._build_mcp_absolute_url({"host": authority}).is_empty():
@@ -290,6 +292,10 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var local_response: Dictionary = await router.route_request_async("GET", "/mcp", "", {"host": "127.0.0.2:3000", "accept": "text/event-stream", "mcp-protocol-version": ProtocolFactsScript.get_protocol_version(), "mcp-session-id": legacy_sse_session_id})
 	if not str(local_response.get("_raw_body", "")).contains("data: http://127.0.0.2:3000/mcp"):
 		return _failure("An allowed IPv4 loopback listener must advertise its local endpoint.")
+	for address in ["[::1]:3000", "[0:0:0:0:0:0:0:1]:3000"]:
+		var local_v6: Dictionary = await router.route_request_async("GET", "/mcp", "", {"host": address, "accept": "text/event-stream", "mcp-protocol-version": ProtocolFactsScript.get_protocol_version(), "mcp-session-id": legacy_sse_session_id})
+		if not str(local_v6.get("_raw_body", "")).contains("data: http://%s/mcp" % address):
+			return _failure("IPv6 loopback forms must preserve local discovery.")
 	var forwarded_trusted_body := str(forwarded_trusted_response.get("_raw_body", ""))
 	if forwarded_trusted_body.find("data: https://localhost:3000/mcp") == -1:
 		return _failure("HTTP request router should honor trusted X-Forwarded-Proto values when explicitly enabled.")

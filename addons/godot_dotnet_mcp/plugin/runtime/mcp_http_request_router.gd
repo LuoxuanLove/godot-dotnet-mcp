@@ -501,10 +501,28 @@ func _build_mcp_absolute_url(headers: Dictionary) -> String:
 	if _trust_proxy_headers and (forwarded_proto == "http" or forwarded_proto == "https"):
 		scheme = forwarded_proto
 	var name := _normalize_host_name(host)
-	var local := name in ["localhost", "::1"] or (name.begins_with("127.") and name.is_valid_ip_address())
-	if scheme != "https" and not local:
+	if scheme != "https" and not _is_loopback_name(name):
 		return ""
 	return "%s://%s/mcp" % [scheme, host]
+
+
+func _is_loopback_name(name: String) -> bool:
+	if name == "localhost":
+		return true
+	if not name.is_valid_ip_address():
+		return false
+	if not name.contains(":"):
+		return name.begins_with("127.")
+	var groups := name.split(":", false)
+	if groups.is_empty() or groups[-1].lstrip("0") != "1":
+		return false
+	# Compression only represents zero groups. A trailing :: places those after the one.
+	if name.ends_with(":"):
+		return false
+	for index in range(groups.size() - 1):
+		if not groups[index].lstrip("0").is_empty():
+			return false
+	return true
 
 
 func _build_one_shot_sse_event(json_rpc_response: Dictionary) -> Dictionary:
