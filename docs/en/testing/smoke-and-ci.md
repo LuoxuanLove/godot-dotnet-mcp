@@ -64,7 +64,7 @@ Current coverage:
 
 1. `actions-bot-relay`: accepts a manually provided base64 patch, creates an `actions-bot/*` branch and a PR targeting `dev` with `github-actions[bot]`, and appends base and head SHA, changed paths, diffstat, trigger actor, run URL, and validation-workflow links to the PR body
 2. `pr-policy`: blocks PRs that target the wrong branch, only allowing PRs that point to `dev`, and validates objective fields such as the title, summary, and testing notes
-3. `version-policy`: checks public version metadata through trusted `dev`-side workflows and scripts, and blocks non-`release/*` branches from bumping plugin versions too early
+3. `version-policy-preview` provides read-only PR feedback. The authoritative `version-policy` runs on the default branch after `pr-policy` completes. Check the PR number and commit IDs in its Actions log. For ambiguous fork runs, dispatch it on the default branch with the PR number.
 4. `dotnet-build`: runs a fast build of the plugin Roslyn library, the harness runner, and the fixture, and also runs refactor guardrails
 5. `lint-workflows`: runs `actionlint` on `.github/workflows/**`
 6. `validate-plugin-harness`: downloads Godot 4.6 and runs the plugin-harness required subset, based on `$RequiredCases` in `scripts/test_plugin_side_roslyn.ps1`. Normal headless cases run in batches of up to 45, while a few isolated headless cases and the editor probes run separately

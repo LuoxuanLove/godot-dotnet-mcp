@@ -245,7 +245,7 @@ foreach ($relativeReadmePath in $releaseFacingReadmes) {
 
 $workflowGuardSpecs = @(
     @{ Path = ".github/workflows/pr-policy.yml"; Required = @("merge_group:", "python scripts/test_validate_pr_policy.py", "release/v2.0.0-baseline", "feature/v2-*", "docs/v2-*", "ci/v2-*") },
-    @{ Path = ".github/workflows/version-policy.yml"; Required = @("pull_request:", "merge_group:") },
+    @{ Path = ".github/workflows/version-policy.yml"; Required = @("merge_group:") },
     @{ Path = ".github/workflows/publish-plugin.yml"; Required = @("Require release tag ref", 'RELEASE_REF: ${{ github.ref }}', 'StartsWith("refs/tags/")') }
 )
 foreach ($spec in $workflowGuardSpecs) {
@@ -255,6 +255,16 @@ foreach ($spec in $workflowGuardSpecs) {
         continue
     }
     $workflowText = Get-Content -LiteralPath $workflowPath -Raw -Encoding UTF8
+    if ($spec.Path -eq ".github/workflows/version-policy.yml") {
+        $events = [regex]::Match($workflowText, '(?m)^on:\s*\r?\n(?:^[ \t]+.*\r?\n|^\r?\n)*').Value
+        $prEvents = [regex]::Match($events, '(?m)^  pull_request:\s*\r?\n    types: *\[([^\]]+)\]').Groups[1].Value -split ', *'
+        if ($prEvents -notcontains "opened" -or $prEvents -notcontains "synchronize") {
+            $errors.Add("Version-policy preview must run on PR creation and synchronization.")
+        }
+        if ($events -notmatch '(?m)^  workflow_run:\s*\r?\n    workflows: \[pr-policy\]\s*\r?\n    types: \[completed\]') {
+            $errors.Add("Version policy requires the default-branch workflow_run after pr-policy.")
+        }
+    }
     foreach ($requiredText in $spec.Required) {
         if (-not $workflowText.Contains($requiredText)) {
             $errors.Add("Workflow guard '$($spec.Path)' must contain '$requiredText'.")

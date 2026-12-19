@@ -125,6 +125,10 @@ jobs:
 name: version-policy
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_run:
+    workflows: [pr-policy]
+    types: [completed]
   merge_group:
 '@
     Write-Utf8NoBom -Path (Join-Path $RepositoryRoot ".github\workflows\publish-plugin.yml") -Text @'
@@ -160,7 +164,8 @@ function Invoke-GuardrailScenario {
         [string]$AddonReadmeText,
         [bool]$ShouldPass,
         [switch]$MissingTrackerFact,
-        [switch]$ContradictoryLegacyFacts
+        [switch]$ContradictoryLegacyFacts,
+        [string]$PolicyMutation = ""
     )
 
     $repo = Join-Path ([System.IO.Path]::GetTempPath()) ("godot-dotnet-mcp-refactor-guardrails-" + [System.Guid]::NewGuid().ToString("N"))
@@ -168,6 +173,16 @@ function Invoke-GuardrailScenario {
     New-Item -ItemType Directory -Path $repo | Out-Null
     try {
         Write-GuardrailFixture -RepositoryRoot $repo -RootReadmeText $RootReadmeText -AddonReadmeText $AddonReadmeText -MissingTrackerFact:$MissingTrackerFact -ContradictoryLegacyFacts:$ContradictoryLegacyFacts
+        if ($PolicyMutation) {
+            $policy = Join-Path $repo ".github/workflows/version-policy.yml"
+            $text = Get-Content -LiteralPath $policy -Raw -Encoding UTF8
+            switch ($PolicyMutation) {
+                "commented" { $text = $text.Replace("  pull_request:", "  # pull_request:") }
+                "closed" { $text = $text.Replace("[opened, synchronize, reopened, edited, ready_for_review]", "[closed]") }
+                "missing-trusted" { $text = $text.Replace("  workflow_run:", "  # workflow_run:") }
+            }
+            Write-Utf8NoBom -Path $policy -Text $text
+        }
         $passed = $true
         $failureMessage = ""
         try {
@@ -209,6 +224,9 @@ Use Godot Asset Library installation or prepared installable addon contents.
 "@
 
 Invoke-GuardrailScenario -Name "release-facing README install paths" -RootReadmeText $cleanRootReadme -AddonReadmeText $cleanAddonReadme -ShouldPass $true
+foreach ($mutation in @("commented", "closed", "missing-trusted")) {
+    Invoke-GuardrailScenario -Name "version policy trigger $mutation" -RootReadmeText $cleanRootReadme -AddonReadmeText $cleanAddonReadme -ShouldPass $false -PolicyMutation $mutation
+}
 Invoke-GuardrailScenario -Name "missing v2.0 tracker MCP fact" -RootReadmeText $cleanRootReadme -AddonReadmeText $cleanAddonReadme -ShouldPass $false -MissingTrackerFact
 Invoke-GuardrailScenario -Name "contradictory legacy MCP target facts" -RootReadmeText $cleanRootReadme -AddonReadmeText $cleanAddonReadme -ShouldPass $false -ContradictoryLegacyFacts
 

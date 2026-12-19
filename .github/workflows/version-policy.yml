@@ -3,6 +3,10 @@
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
+  # Runs the authoritative check from the default branch after PR discovery.
+  workflow_run:
+    workflows: [pr-policy]
+    types: [completed]
   merge_group:
   workflow_dispatch:
     inputs:
@@ -17,7 +21,12 @@ permissions:
 
 jobs:
   version-policy:
-    if: github.event_name != 'merge_group'
+    name: ${{ github.event_name == 'pull_request' && 'version-policy-preview' || 'version-policy' }}
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.path == '.github/workflows/pr-policy.yml')
     runs-on: windows-2025
 
     steps:
@@ -26,7 +35,10 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_PULL_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT_PULL_NUMBER: ${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}
+          POLICY_COMMIT: ${{ github.sha }}
+          PREVIEW: ${{ github.event_name == 'pull_request' }}
           INPUT_PULL_NUMBER: ${{ github.event.inputs.pull_number }}
           REPOSITORY: ${{ github.repository }}
           REPOSITORY_OWNER: ${{ github.repository_owner }}
@@ -37,26 +49,38 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($pullNumber)) {
             $pullNumber = $env:INPUT_PULL_NUMBER
           }
-          if ([string]::IsNullOrWhiteSpace($pullNumber)) {
+          if ([string]::IsNullOrWhiteSpace($pullNumber) -and $env:EXPECTED_HEAD -match '^[0-9a-f]{40}$') {
+            # Fork runs may have no pull_requests in the event payload.
+            $matchesByHead = @(gh api --paginate "repos/$env:REPOSITORY/commits/$env:EXPECTED_HEAD/pulls" --jq '.[] | select(.state == "open") | .number')
+            if ($LASTEXITCODE -ne 0 -or $matchesByHead.Count -ne 1) {
+              throw "Cannot identify a unique open PR. Dispatch version-policy with the PR number."
+            }
+            $pullNumber = $matchesByHead[0]
+          }
+          if ($pullNumber -notmatch '^[1-9][0-9]*$') {
             throw "Unable to determine pull request number."
           }
 
-          $pr = gh pr view $pullNumber --repo $env:REPOSITORY --json baseRefName,headRefName,headRepositoryOwner | ConvertFrom-Json
-          $trustedPolicyRef = $pr.baseRefName
-          if ($pr.baseRefName -eq "dev" -and $pr.headRefName -eq "refactor/v2.0.0" -and $pr.headRepositoryOwner.login -eq $env:REPOSITORY_OWNER) {
-            $trustedPolicyRef = "refactor/v2.0.0"
+          $pr = gh pr view $pullNumber --repo $env:REPOSITORY --json baseRefName,baseRefOid,headRefName,headRefOid,headRepositoryOwner | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not $pr.headRefOid -or -not $pr.baseRefOid) {
+            throw "Unable to resolve pull request commits."
           }
-          if (
-            ($pr.baseRefName -eq "v2.0" -and $pr.headRefName -eq "release/v2.0.0-baseline") -or
-            $pr.baseRefName -eq "release/v2.0.0-baseline" -or
-            $pr.baseRefName.StartsWith("feature/v2-", [System.StringComparison]::Ordinal) -or
-            $pr.baseRefName.StartsWith("docs/v2-", [System.StringComparison]::Ordinal) -or
-            $pr.baseRefName.StartsWith("ci/v2-", [System.StringComparison]::Ordinal)
-          ) {
-            $trustedPolicyRef = "v2.0"
+          if ($env:EXPECTED_HEAD -and $env:EXPECTED_HEAD -ne $pr.headRefOid) {
+            throw "This run was superseded by a newer PR commit."
           }
+          # A PR author controls the preview workflow. Only the default-branch
+          # workflow_run and dispatch runs produce the authoritative result.
+          $trustedPolicyRef = $env:POLICY_COMMIT
+          if ($env:PREVIEW -eq 'true') {
+            $trustedPolicyRef = $pr.baseRefOid
+            if ($pr.baseRefName -eq 'dev' -and $pr.headRefName -eq 'refactor/v2.0.0' -and $pr.headRepositoryOwner.login -eq $env:REPOSITORY_OWNER) {
+              $trustedPolicyRef = $pr.headRefOid
+            }
+          }
+          "base_sha=$($pr.baseRefOid)" >> $env:GITHUB_OUTPUT
+          "head_sha=$($pr.headRefOid)" >> $env:GITHUB_OUTPUT
+          Write-Host "Checking PR #$pullNumber at $($pr.headRefOid) against $($pr.baseRefOid)"
 
-          "pull_number=$pullNumber" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "base_branch=$($pr.baseRefName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "head_branch=$($pr.headRefName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "head_owner=$($pr.headRepositoryOwner.login)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
@@ -73,9 +97,8 @@ jobs:
         shell: pwsh
         env:
           BASE_BRANCH: ${{ steps.pr.outputs.base_branch }}
-          PULL_NUMBER: ${{ steps.pr.outputs.pull_number }}
-          REPOSITORY_OWNER: ${{ github.repository_owner }}
-          HEAD_OWNER: ${{ steps.pr.outputs.head_owner }}
+          BASE_SHA: ${{ steps.pr.outputs.base_sha }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
         run: |
           $allowedBaseBranches = @("dev", "refactor/v1.4.0", "refactor/v2.0.0", "v2.0", "release/v2.0.0-baseline")
           $isV2StackBase = $env:BASE_BRANCH.StartsWith("feature/v2-", [System.StringComparison]::Ordinal) -or
@@ -85,23 +108,24 @@ jobs:
             throw "Version policy validation expects pull requests to target dev, refactor/v1.4.0, refactor/v2.0.0, v2.0, or a v2 stacked base branch. Actual base branch: $($env:BASE_BRANCH)"
           }
 
-          git fetch --no-tags --depth=1 origin "+refs/heads/$($env:BASE_BRANCH):refs/remotes/policy-base/$($env:BASE_BRANCH)"
-          git fetch --no-tags --depth=1 origin "+refs/pull/$env:PULL_NUMBER/head:refs/remotes/pull/$env:PULL_NUMBER/head"
+          git fetch --no-tags --depth=1 origin $env:BASE_SHA $env:HEAD_SHA
+          if ($LASTEXITCODE -ne 0) { throw "Unable to fetch policy input commits." }
 
       - name: Validate public version metadata policy
         shell: pwsh
         env:
           BASE_BRANCH: ${{ steps.pr.outputs.base_branch }}
           HEAD_BRANCH: ${{ steps.pr.outputs.head_branch }}
-          PULL_NUMBER: ${{ steps.pr.outputs.pull_number }}
+          BASE_SHA: ${{ steps.pr.outputs.base_sha }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
           REPOSITORY_OWNER: ${{ github.repository_owner }}
           HEAD_OWNER: ${{ steps.pr.outputs.head_owner }}
         run: |
           .\scripts\validate_pr_version_policy.ps1 `
             -BaseBranch $env:BASE_BRANCH `
             -HeadBranch $env:HEAD_BRANCH `
-            -BaseRef "refs/remotes/policy-base/$env:BASE_BRANCH" `
-            -HeadRef "refs/remotes/pull/$env:PULL_NUMBER/head" `
+            -BaseRef $env:BASE_SHA `
+            -HeadRef $env:HEAD_SHA `
             -RepositoryOwner $env:REPOSITORY_OWNER `
             -HeadRepositoryOwner $env:HEAD_OWNER `
             -RequireTrustedReleaseBranch `
