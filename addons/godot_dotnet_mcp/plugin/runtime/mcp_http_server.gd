@@ -214,6 +214,8 @@ func get_tool_loader():
 func peek_tool_loader():
 	if _service_bundle == null:
 		return null
+	if _service_bundle.has_method("peek_tool_loader"):
+		return _service_bundle.peek_tool_loader()
 	return _service_bundle.get_tool_loader_supervisor().get_tool_loader()
 
 func get_runtime_control_service(): return _get_runtime_control_service(true)

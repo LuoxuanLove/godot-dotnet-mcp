@@ -48,7 +48,7 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		controller.detach()
 		return _failure("The first transport lookup must initialize tool definitions.")
 	stdio.initialize(shared, false)
-	stdio.set_loader_provider(Callable(http, "get_initialized_tool_loader"))
+	stdio.set_loader_provider(Callable(http, "peek_tool_loader"))
 	stdio.set_stdout_writes_suppressed_for_testing(true)
 	controller.set_disabled_tools(["system_editor_state"])
 	var disabled: bool = stdio._is_stdio_tool_disabled("system_editor_state")
