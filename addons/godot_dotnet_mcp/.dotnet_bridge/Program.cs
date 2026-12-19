@@ -112,8 +112,32 @@ internal static class Program
         if (!string.IsNullOrWhiteSpace(responseJsonFile))
         {
             var resolved = ResolveResponseJsonFile(responseJsonFile!);
-            Directory.CreateDirectory(Path.GetDirectoryName(resolved)!);
-            File.WriteAllText(resolved, json);
+            var directory = Path.GetDirectoryName(resolved)!;
+            using var parent = ResponseDirectory.Open(directory);
+            ResolveResponseJsonFile(responseJsonFile);
+            // Publish by rename so a late change to the leaf cannot redirect the write.
+            var staged = $".{Guid.NewGuid():N}.tmp";
+            var created = false;
+            try
+            {
+                using (var stream = parent.Create(staged))
+                {
+                    created = true;
+                    using var writer = new StreamWriter(stream);
+                    writer.Write(json);
+                }
+
+                ResolveResponseJsonFile(responseJsonFile);
+                parent.Publish(staged, Path.GetFileName(resolved));
+                created = false;
+            }
+            finally
+            {
+                if (created)
+                {
+                    parent.Delete(staged);
+                }
+            }
             return;
         }
 
@@ -163,8 +187,7 @@ internal static class Program
             throw new ArgumentException("--response-json-file must include a parent directory.");
         }
 
-        if (WorkspacePathResolver.ResolvedPathUsesReparsePointSegment(allowedRoot, parent)
-            || (File.Exists(resolved) && WorkspacePathResolver.ResolvedPathUsesReparsePointSegment(allowedRoot, resolved)))
+        if (WorkspacePathResolver.ResolvedPathUsesReparsePointSegment(allowedRoot, resolved))
         {
             throw new UnauthorizedAccessException("response_json_file_reparse_point: --response-json-file must not traverse symlink, junction, or reparse-point segments.");
         }

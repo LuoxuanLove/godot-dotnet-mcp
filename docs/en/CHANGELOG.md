@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - HTTP discovery validates the entire Host header and advertises HTTPS only behind a trusted proxy reporting HTTPS. Diagnostics hide SSE session IDs and cancellation details.
 - Reduced editor stalls during tool calls by looking up the requested name directly for schema, visibility and routing checks.
 - Large debugger requests and language-server documents now use partial socket transfers with deadlines. Concurrent actions on one debugger session report a busy state.
+- The .NET bridge checks response paths for dangling links and stages JSON before replacing an existing response.
 - Control enumeration and inspection now read viewport texture dimensions without downloading pixels, avoiding repeated GPU readbacks and empty-texture errors during editor automation.
 - HTTP and SSE responses now use nonblocking writes. Slow readers can resume in order, and connections with no write progress for 30 seconds are closed.
 - Localized the Home health summary and active incident count, and made the language label recognize hyphenated locale codes.
