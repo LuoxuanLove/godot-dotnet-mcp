@@ -198,6 +198,9 @@ try {
         if ($LASTEXITCODE -ne 0 -or -not (Get-Content -LiteralPath $nestedResponse -Raw -Encoding UTF8 | ConvertFrom-Json).success) {
             throw "Creating or replacing an ordinary response file failed."
         }
+        if (($IsLinux -or $IsMacOS) -and ([int][System.IO.File]::GetUnixFileMode($nestedResponse) -band 63)) {
+            throw "Response JSON must be private to the current user."
+        }
     }
     $junctionScriptPath = Join-Path $junctionTarget "JunctionTarget.cs"
     [System.IO.File]::WriteAllText(

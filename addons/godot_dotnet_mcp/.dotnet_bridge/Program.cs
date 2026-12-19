@@ -113,14 +113,14 @@ internal static class Program
         {
             var resolved = ResolveResponseJsonFile(responseJsonFile!);
             var directory = Path.GetDirectoryName(resolved)!;
-            Directory.CreateDirectory(directory);
+            using var parent = ResponseDirectory.Open(directory);
             ResolveResponseJsonFile(responseJsonFile);
             // Publish by rename so a late change to the leaf cannot redirect the write.
-            var staged = Path.Combine(directory, $".{Guid.NewGuid():N}.tmp");
+            var staged = $".{Guid.NewGuid():N}.tmp";
             var created = false;
             try
             {
-                using (var stream = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var stream = parent.Create(staged))
                 {
                     created = true;
                     using var writer = new StreamWriter(stream);
@@ -128,14 +128,14 @@ internal static class Program
                 }
 
                 ResolveResponseJsonFile(responseJsonFile);
-                File.Move(staged, resolved, overwrite: true);
+                parent.Publish(staged, Path.GetFileName(resolved));
                 created = false;
             }
             finally
             {
                 if (created)
                 {
-                    File.Delete(staged);
+                    parent.Delete(staged);
                 }
             }
             return;

@@ -312,7 +312,7 @@ internal static class WorkspacePathResolver
         }
         catch (FileNotFoundException)
         {
-            return false;
+            return new FileInfo(path).LinkTarget != null;
         }
         catch (DirectoryNotFoundException)
         {
