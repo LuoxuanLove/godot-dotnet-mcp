@@ -106,7 +106,10 @@ func ensure_stdio_server_node(plugin_root: EditorPlugin, existing_stdio_server: 
 
 	if server != null and is_instance_valid(server) and server.has_method("get_tool_loader"):
 		var stdio_initialize_started = PluginSelfDiagnosticStore.begin_phase()
-		stdio_server.initialize(server.get_tool_loader(), _as_bool(settings.get("debug_mode", false)))
+		var loader = server.get_initialized_tool_loader() if server.has_method("get_initialized_tool_loader") else server.get_tool_loader()
+		stdio_server.initialize(loader, _as_bool(settings.get("debug_mode", false)))
+		if server.has_method("get_initialized_tool_loader") and stdio_server.has_method("set_loader_provider"):
+			stdio_server.set_loader_provider(Callable(server, "get_initialized_tool_loader"))
 		PluginSelfDiagnosticStore.record_operation_phase(diagnostic_operation_id, "stdio_server.initialize", stdio_initialize_started)
 
 	if stdio_server.has_method("set_disabled_tools"):

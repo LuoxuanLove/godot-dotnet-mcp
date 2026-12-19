@@ -157,7 +157,9 @@ func dispose() -> void:
 
 
 func _rebuild_tool_loader(reason: String, force_reload_scripts: bool) -> Dictionary:
-	_replace_tool_loader()
+	# Cold registration populates the shell already handed to other transports.
+	if _tool_loader_initialized or force_reload_scripts:
+		_replace_tool_loader()
 	var summary = _tool_loader.initialize(get_disabled_tools(), force_reload_scripts)
 	if _tool_loader != null and _tool_loader.has_method("get_performance_summary"):
 		summary["performance"] = _tool_loader.get_performance_summary()

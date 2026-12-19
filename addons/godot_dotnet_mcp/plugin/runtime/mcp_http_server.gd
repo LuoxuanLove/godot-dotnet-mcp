@@ -201,6 +201,12 @@ func get_tools_by_category() -> Dictionary:
 	var loader = _service_bundle.get_tool_loader_supervisor().get_tool_loader()
 	return {} if loader == null else loader.get_tools_by_category()
 
+func get_initialized_tool_loader():
+	if not _ensure_runtime_ready_for_requests():
+		return null
+	return _service_bundle.get_tool_loader_supervisor().get_tool_loader()
+
+
 func get_tool_loader():
 	if not _ensure_service_bundle_shell():
 		return null

@@ -36,6 +36,7 @@ class ToolCallTask:
 	var _task_id := 0
 	var completed := false
 	var finished_msec := 0
+	var deadline := 0
 	var editor_guard: Dictionary = {}
 	var result = null
 
@@ -53,6 +54,10 @@ class ToolCallTask:
 		var category := _category
 		var tool_name := _tool_name
 		var arguments := _arguments.duplicate(true)
+		if deadline > 0 and Time.get_ticks_msec() >= deadline:
+			completed = true
+			_notify_owner()
+			return
 		if loader == null:
 			result = {"success": false, "error": "Tool loader is unavailable"}
 			completed = true
@@ -98,6 +103,7 @@ var _active_editor_automation_tool := ""
 var _active_editor_automation_started_msec := 0
 var _active_editor_automation_token := 0
 var _editor_task_id := 0
+var _shared_automation_owner = null
 var _editor_automation_generation := 0
 var _tool_call_timeout_ms := DEFAULT_TOOL_CALL_TIMEOUT_MS
 var _editor_automation_stale_timeout_ms := DEFAULT_EDITOR_AUTOMATION_STALE_TIMEOUT_MS
@@ -112,6 +118,7 @@ func configure(context = null) -> void:
 		dispose()
 		return
 	_get_tool_loader = context.get_tool_loader
+	_shared_automation_owner = context.tool_activity_registry
 	_is_tool_enabled = context.is_tool_enabled
 	_is_tool_exposed = context.is_tool_exposed
 	_log = context.log
@@ -122,6 +129,7 @@ func configure(context = null) -> void:
 
 
 func dispose() -> void:
+	_shared_automation_owner = null
 	_get_tool_loader = Callable()
 	_is_tool_enabled = Callable()
 	_is_tool_exposed = Callable()
@@ -203,7 +211,7 @@ func build_tool_call_result_async(params: Dictionary) -> Dictionary:
 	var actual_tool_name = str(resolved.get("tool", ""))
 	_log_message("Category: %s, Tool: %s" % [category, actual_tool_name], "debug")
 
-	var automation_guard := _begin_editor_automation_call(tool_name, loader)
+	var automation_guard := _begin_editor_automation_call(tool_name, _shared_automation_owner if _shared_automation_owner != null else loader)
 	if not bool(automation_guard.get("success", false)):
 		return _create_tool_result_payload(automation_guard, include_structured_content)
 
@@ -258,15 +266,14 @@ func _execute_tool_with_timeout_async(loader, category: String, actual_tool_name
 	_active_tool_call_tasks[task_id] = task
 	var timeout_ms := _tool_call_timeout_ms
 	var deadline := Time.get_ticks_msec() + timeout_ms
-	var warn_at := _active_editor_automation_started_msec + _editor_automation_stale_timeout_ms
-	var warned := false
+	task.deadline = deadline
+	if task_id == _editor_task_id:
+		var timer = tree.create_timer(_editor_automation_stale_timeout_ms / 1000.0, true, false, true)
+		timer.timeout.connect(_warn_if_editor_running.bind(task_id, public_tool_name), CONNECT_ONE_SHOT)
 	task.start(self, task_id, loader, category, actual_tool_name, arguments)
 	while true:
 		if task.completed and task.finished_msec < deadline:
 			return task.result
-		if not warned and task_id == _editor_task_id and Time.get_ticks_msec() >= warn_at:
-			warned = true
-			MCPDebugBuffer.record("warning", "server", "Editor automation is still running: %s" % public_tool_name, public_tool_name)
 		if Time.get_ticks_msec() >= deadline:
 			# Retain the single serialized editor task independently of the
 			# bounded retired queue so eviction cannot lose its completion.
@@ -284,12 +291,17 @@ func _execute_tool_with_timeout_async(loader, category: String, actual_tool_name
 		await (tree as SceneTree).process_frame
 
 
+func _warn_if_editor_running(task_id: int, tool_name: String) -> void:
+	if _editor_task_id == task_id:
+		MCPDebugBuffer.record("warning", "server", "Editor automation is still running: %s" % tool_name, tool_name)
+
+
 func _begin_editor_automation_call(tool_name: String, loader = null) -> Dictionary:
 	if not SERIAL_EDITOR_AUTOMATION_TOOLS.has(tool_name):
 		return {"success": true, "acquired": false}
 
 	if loader == null:
-		loader = _get_loader()
+		loader = _shared_automation_owner if _shared_automation_owner != null else _get_loader()
 	var shared: Dictionary = loader.get_meta(EDITOR_GUARD, {}) if loader != null else {}
 	if not shared.is_empty() or not _active_editor_automation_tool.is_empty():
 		var active_tool := str(shared.get("tool", _active_editor_automation_tool))
