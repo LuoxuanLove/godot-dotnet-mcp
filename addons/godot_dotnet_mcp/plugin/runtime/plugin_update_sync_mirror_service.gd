@@ -57,7 +57,7 @@ func sync_archive_to_addon(archive_path: String, addon_root_path: String) -> Dic
 		reader.close()
 		return {"success": false, "error": "Branch archive does not contain addons/godot_dotnet_mcp."}
 	var addon_root := addon_root_path.simplify_path()
-	if is_link_path(addon_root):
+	if not _valid_project_path(addon_root):
 		reader.close()
 		return {"success": false, "error": "Update sync addon root must not be a symlink, junction, or reparse point: %s" % addon_root}
 	var addon_root_prefix := "%s/" % addon_root
@@ -104,6 +104,9 @@ func sync_archive_to_addon(archive_path: String, addon_root_path: String) -> Dic
 	for entry in entries:
 		var relative_path := str(entry.get("relative_path", ""))
 		var target_path := str(entry.get("target_path", ""))
+		if is_path_or_ancestor_link(addon_root, relative_path):
+			reader.close()
+			return _sync_error_after_rollback(tr("Unsafe update path: %s") % relative_path, rollback_state)
 		var target_dir := target_path.get_base_dir()
 		_remember_created_directories(rollback_state, addon_root, target_dir)
 		var dir_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(target_dir))
@@ -134,7 +137,12 @@ func sync_archive_to_addon(archive_path: String, addon_root_path: String) -> Dic
 	reader.close()
 	var mirror_result := delete_stale_paths(addon_root, expected_files)
 	if not bool(mirror_result.get("success", false)):
-		return _sync_error_after_rollback(str(mirror_result.get("error", "Failed to remove stale update files.")), rollback_state, true, false)
+		var recovery := _sync_error_after_rollback(str(mirror_result.get("error", "Failed to remove stale update files.")), rollback_state)
+		if mirror_result.get("dirty", false):
+			recovery.dirty = true
+			recovery.recovered = false
+			recovery.rollback_error = (str(recovery.get("rollback_error", "")) + " " + str(mirror_result.get("rollback_error", ""))).strip_edges()
+		return recovery
 	return {
 		"success": true,
 		"written": written,
@@ -147,7 +155,7 @@ func sync_archive_to_addon(archive_path: String, addon_root_path: String) -> Dic
 
 func cleanup_stale_addon_files(addon_root_path: String) -> Dictionary:
 	var addon_root := addon_root_path.simplify_path()
-	if addon_root.is_empty() or not addon_root.begins_with("res://") or is_link_path(addon_root):
+	if not _valid_project_path(addon_root):
 		return {"success": false, "deleted": 0, "error": "Update sync addon root is invalid for stale cleanup: %s" % addon_root}
 	var deleted := 0
 	var skipped_links := 0
@@ -218,12 +226,29 @@ func should_skip_path(relative_path: String) -> bool:
 
 func delete_stale_paths(addon_root: String, expected_files: Dictionary) -> Dictionary:
 	var normalized_root := addon_root.simplify_path()
-	if normalized_root.is_empty() or not normalized_root.begins_with("res://"):
+	if not _valid_project_path(normalized_root):
 		return {"success": false, "error": "Update sync addon root is invalid: %s" % addon_root}
 	var absolute_root := ProjectSettings.globalize_path(normalized_root)
 	if not DirAccess.dir_exists_absolute(absolute_root):
 		return {"success": true, "deleted": 0, "deleted_files": 0, "deleted_dirs": 0, "skipped_links": 0}
-	return _delete_stale_paths_recursive(normalized_root, "", expected_files)
+	var removed := {}
+	var result := _delete_stale_paths_recursive(normalized_root, "", expected_files, removed)
+	if not result.success:
+		return _sync_error_after_rollback(result.error, removed)
+	return result
+
+
+func _valid_project_path(path: String) -> bool:
+	if not path.begins_with("res://") or path == "res://":
+		return false
+	var current := "res://"
+	for part in path.trim_prefix("res://").split("/", false):
+		if part == ".." or part == "." or part.contains(":"):
+			return false
+		current = current.path_join(part)
+		if is_link_path(current):
+			return false
+	return current != "res://"
 
 
 func is_directory_empty(path: String) -> bool:
@@ -253,7 +278,7 @@ func is_path_inside_root(addon_root: String, path: String) -> bool:
 
 func is_path_or_ancestor_link(addon_root: String, relative_path: String) -> bool:
 	var normalized_root := addon_root.simplify_path()
-	if is_link_path(normalized_root):
+	if not _valid_project_path(normalized_root):
 		return true
 	var normalized_relative := normalize_relative_path(relative_path)
 	if normalized_relative.is_empty():
@@ -287,13 +312,13 @@ func _dirty_sync_error(message: String, dirty: bool = false, recovered: bool = t
 	}
 
 
-func _sync_error_after_rollback(message: String, rollback_state: Dictionary, dirty_after_success: bool = false, recovered_after_success: bool = true) -> Dictionary:
+func _sync_error_after_rollback(message: String, rollback_state: Dictionary) -> Dictionary:
 	var rollback_result := _rollback_written_files(rollback_state)
 	if not bool(rollback_result.get("success", false)):
 		var result := _dirty_sync_error(message, true, false)
 		result["rollback_error"] = str(rollback_result.get("error", "Rollback failed."))
 		return result
-	return _dirty_sync_error(message, dirty_after_success, recovered_after_success)
+	return _dirty_sync_error(message)
 
 
 func _remember_rollback_state(rollback_state: Dictionary, target_path: String) -> Dictionary:
@@ -338,6 +363,13 @@ func _rollback_written_files(rollback_state: Dictionary) -> Dictionary:
 		var was_directory := bool(state.get("was_directory", false))
 		var content: PackedByteArray = state.get("content", PackedByteArray())
 		var absolute_path := ProjectSettings.globalize_path(str(target_path))
+		if not _valid_project_path(str(target_path)):
+			errors.append(tr("Unsafe rollback path: %s") % target_path)
+			continue
+		if was_directory:
+			if DirAccess.make_dir_recursive_absolute(absolute_path) != OK:
+				errors.append(tr("Failed to restore directory: %s") % target_path)
+			continue
 		if existed:
 			var target_dir := str(target_path).get_base_dir()
 			var dir_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(target_dir))
@@ -360,6 +392,9 @@ func _rollback_written_files(rollback_state: Dictionary) -> Dictionary:
 	var created_dirs: Array = rollback_state.get(ROLLBACK_CREATED_DIRS_KEY, [])
 	for created_dir in created_dirs:
 		var created_dir_path := str(created_dir)
+		if not _valid_project_path(created_dir_path):
+			errors.append(tr("Unsafe rollback path: %s") % created_dir_path)
+			continue
 		if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(created_dir_path)):
 			var remove_dir_error := DirAccess.remove_absolute(ProjectSettings.globalize_path(created_dir_path))
 			if remove_dir_error != OK and remove_dir_error != ERR_FILE_NOT_FOUND:
@@ -369,15 +404,15 @@ func _rollback_written_files(rollback_state: Dictionary) -> Dictionary:
 	return {"success": true}
 
 
-func _delete_stale_paths_recursive(addon_root: String, relative_dir: String, expected_files: Dictionary) -> Dictionary:
+func _delete_stale_paths_recursive(addon_root: String, relative_dir: String, expected_files: Dictionary, removed: Dictionary) -> Dictionary:
 	var current_path := addon_root.path_join(relative_dir).simplify_path() if not relative_dir.is_empty() else addon_root
 	if not is_path_inside_root(addon_root, current_path):
 		return {"success": false, "error": "Update sync delete path escapes the plugin directory: %s" % current_path}
-	if is_link_path(current_path):
+	if not _valid_project_path(current_path):
 		return {"success": true, "deleted": 0, "deleted_files": 0, "deleted_dirs": 0, "skipped_links": 1}
 	var dir := DirAccess.open(current_path)
 	if dir == null:
-		return {"success": true, "deleted": 0, "deleted_files": 0, "deleted_dirs": 0, "skipped_links": 0}
+		return {"success": false, "error": tr("Cannot inspect stale update directory: %s") % current_path}
 	var child_dirs: Array[String] = []
 	var stale_files: Array[String] = []
 	var skipped_links := 0
@@ -408,23 +443,31 @@ func _delete_stale_paths_recursive(addon_root: String, relative_dir: String, exp
 		var stale_path := addon_root.path_join(stale_file).simplify_path()
 		if not is_path_inside_root(addon_root, stale_path):
 			return {"success": false, "error": "Update sync delete path escapes the plugin directory: %s" % stale_file}
-		if is_link_path(stale_path):
+		if is_path_or_ancestor_link(addon_root, stale_file):
 			skipped_links += 1
 			continue
+		var backup := _remember_rollback_state(removed, stale_path)
+		if not backup.success:
+			return backup
+		if not removed[stale_path].existed or removed[stale_path].was_directory or not _valid_project_path(stale_path):
+			removed.erase(stale_path)
+			return {"success": false, "error": tr("Stale file changed during cleanup: %s") % stale_file}
 		var remove_file_error := DirAccess.remove_absolute(ProjectSettings.globalize_path(stale_path))
+		if remove_file_error != OK:
+			removed.erase(stale_path)
 		if remove_file_error != OK and remove_file_error != ERR_FILE_NOT_FOUND:
 			return {"success": false, "error": "Failed to remove stale update file %s: %s" % [stale_file, remove_file_error]}
 		if remove_file_error == OK:
 			deleted_files += 1
 	for child_dir in child_dirs:
-		var child_result: Dictionary = _delete_stale_paths_recursive(addon_root, child_dir, expected_files)
+		var child_result: Dictionary = _delete_stale_paths_recursive(addon_root, child_dir, expected_files, removed)
 		if not bool(child_result.get("success", false)):
 			return child_result
 		deleted_files += int(child_result.get("deleted_files", 0))
 		deleted_dirs += int(child_result.get("deleted_dirs", 0))
 		skipped_links += int(child_result.get("skipped_links", 0))
 		var child_path := addon_root.path_join(child_dir).simplify_path()
-		if is_link_path(child_path):
+		if is_path_or_ancestor_link(addon_root, child_dir):
 			skipped_links += 1
 			continue
 		if is_directory_empty(child_path):
@@ -432,6 +475,7 @@ func _delete_stale_paths_recursive(addon_root: String, relative_dir: String, exp
 			if remove_dir_error != OK and remove_dir_error != ERR_FILE_NOT_FOUND:
 				return {"success": false, "error": "Failed to remove empty stale update directory %s: %s" % [child_dir, remove_dir_error]}
 			if remove_dir_error == OK:
+				removed[child_path] = {"was_directory": true}
 				deleted_dirs += 1
 	return {
 		"success": true,

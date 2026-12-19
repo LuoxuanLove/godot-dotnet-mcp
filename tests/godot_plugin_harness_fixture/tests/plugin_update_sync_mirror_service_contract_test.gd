@@ -5,8 +5,38 @@ extends RefCounted
 const PluginUpdateSyncMirrorServiceScript = preload("res://addons/godot_dotnet_mcp/plugin/runtime/plugin_update_sync_mirror_service.gd")
 
 
+class MirrorProbe:
+	extends PluginUpdateSyncMirrorServiceScript
+
+	var linked := ""
+	var backups := 0
+
+	func is_link_path(path: String) -> bool:
+		return path == linked or super.is_link_path(path)
+
+	func _remember_rollback_state(state: Dictionary, path: String) -> Dictionary:
+		backups += 1
+		if backups == 2:
+			return {"success": false, "error": "Simulated backup failure"}
+		return super._remember_rollback_state(state, path)
+
+
 func run_case(_tree: SceneTree) -> Dictionary:
 	var service = PluginUpdateSyncMirrorServiceScript.new()
+	var probe := MirrorProbe.new()
+	var root := "res://tests_tmp/plugin_update_sync_mirror_service_contract"
+	probe.linked = root.path_join("addons")
+	var nested := probe.linked.path_join("godot_dotnet_mcp")
+	if not probe.is_path_or_ancestor_link(nested, "plugin.cfg") or probe.delete_stale_paths(nested, {}).success:
+		return _failure("A linked parent above the addon must block sync and cleanup.")
+	probe.linked = ""
+	_write_text(root.path_join("a.txt"), "first")
+	_write_text(root.path_join("b.txt"), "second")
+	var interrupted := probe.delete_stale_paths(root, {})
+	if interrupted.success or not interrupted.get("recovered", false) or interrupted.get("dirty", true):
+		return _failure("A later cleanup failure should roll back earlier removals.")
+	if FileAccess.get_file_as_string(root.path_join("a.txt")) != "first" or FileAccess.get_file_as_string(root.path_join("b.txt")) != "second":
+		return _failure("Interrupted stale cleanup must preserve both original files.")
 	if service.normalize_relative_path(" tools//node\\executor.gd ") != "tools/node/executor.gd":
 		return _failure("PluginUpdateSyncMirrorService should normalize archive-relative paths.")
 	for skipped_path in [
