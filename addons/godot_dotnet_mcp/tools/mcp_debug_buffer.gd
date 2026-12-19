@@ -24,7 +24,13 @@ static func _parser_token(text: String, found: RegExMatch) -> bool:
 	if not found.get_string().to_lower().begins_with("token:"):
 		return false
 	var prefix := text.left(found.get_start()).strip_edges().to_lower()
-	return prefix in ["parse error: unexpected", "script error: parse error: unexpected"]
+	if prefix in ["parse error: unexpected", "script error: parse error: unexpected"]:
+		return true
+	var message_key := prefix.rfind("\"message\"")
+	if message_key < 0:
+		return false
+	var value := prefix.substr(message_key + "\"message\"".length()).strip_edges()
+	return value.begins_with(":") and value.substr(1).strip_edges() == "\"parse error: unexpected"
 
 
 static func editor_lines(text: String) -> PackedStringArray:
@@ -38,6 +44,9 @@ static func editor_lines(text: String) -> PackedStringArray:
 		var new_record := _record_prefix.search(line.strip_edges()) != null
 		if new_record:
 			pending = false
+			# The next assignment owns its opening delimiter, even after a truncated record.
+			if not quote.is_empty() and _assignment.search(line) != null:
+				quote = ""
 		if pending:
 			lines[index] = REDACTED
 			var value := line.strip_edges()

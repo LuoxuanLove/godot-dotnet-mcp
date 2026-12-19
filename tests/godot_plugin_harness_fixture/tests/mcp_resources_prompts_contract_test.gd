@@ -110,6 +110,8 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	label.text += "\nWARNING: Bearer token=\"sample private-tail\""
 	label.text += "\npassword=\"first\nInvalid private-tail\"\npassword=\n  \"private-tail\""
 	label.text += "\nParse Error: Unexpected token: IDENTIFIER at line 42"
+	label.text += "\nERROR: " + JSON.stringify({"message": "Parse Error: Unexpected token: NAME at line 93"})
+	label.text += "\nprivate_key=\"unfinished\nWARNING: password=\"second\nInvalid private-tail\""
 	output.add_child(label)
 	_tree.root.add_child(output)
 	var first_read := await _read_json_resource(EDITOR_LOG_OUTPUT_URI, 901)
@@ -128,7 +130,9 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("Parser token diagnostics must retain the token and source line.")
 	if not rendered.contains("Can't load scene") or not rendered.contains("fresh diagnostic"):
 		return _failure("Apostrophes and empty assignments must preserve subsequent diagnostics.")
-	if error_read.get("payload", {}).get("error_count", 0) != 16:
+	if not rendered.contains("NAME at line 93"):
+		return _failure("Parser diagnostics inside JSON messages must retain locations.")
+	if error_read.get("payload", {}).get("error_count", 0) != 18:
 		return _failure("The errors resource must execute get_errors with warnings enabled.")
 
 	var initialize_response: Dictionary = await _json_rpc("initialize", {}, 1)
