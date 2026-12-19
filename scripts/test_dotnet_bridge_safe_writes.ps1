@@ -8,7 +8,8 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $repoRoot
 
 $bridgeProject = Join-Path $repoRoot "addons\godot_dotnet_mcp\.dotnet_bridge\DotnetBridge.csproj"
-$bridgeExe = Join-Path $repoRoot "addons\godot_dotnet_mcp\.dotnet_bridge\bin\$Configuration\net8.0\GodotDotnetMcp.PluginBridge.exe"
+$appHost = if ($IsLinux -or $IsMacOS) { "GodotDotnetMcp.PluginBridge" } else { "GodotDotnetMcp.PluginBridge.exe" }
+$bridgeExe = Join-Path $repoRoot "addons/godot_dotnet_mcp/.dotnet_bridge/bin/$Configuration/net8.0/$appHost"
 $stageRoot = Join-Path $repoRoot (".tmp\dotnet_bridge_safe_writes_" + [System.Guid]::NewGuid().ToString("N"))
 $outsideRoot = Join-Path $repoRoot (".tmp\dotnet_bridge_safe_writes_outside_" + [System.Guid]::NewGuid().ToString("N"))
 $junctionPath = Join-Path $stageRoot "junction"
@@ -198,7 +199,7 @@ try {
         if ($LASTEXITCODE -ne 0 -or -not (Get-Content -LiteralPath $nestedResponse -Raw -Encoding UTF8 | ConvertFrom-Json).success) {
             throw "Creating or replacing an ordinary response file failed."
         }
-        if (($IsLinux -or $IsMacOS) -and ([int][System.IO.File]::GetUnixFileMode($nestedResponse) -band 63)) {
+        if (($IsLinux -or $IsMacOS) -and [int][System.IO.File]::GetUnixFileMode($nestedResponse) -ne 384) {
             throw "Response JSON must be private to the current user."
         }
     }
