@@ -1,7 +1,7 @@
 ﻿name: version-policy
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
   merge_group:
   workflow_dispatch:
@@ -26,7 +26,6 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
           EVENT_PULL_NUMBER: ${{ github.event.pull_request.number }}
           INPUT_PULL_NUMBER: ${{ github.event.inputs.pull_number }}
           REPOSITORY: ${{ github.repository }}

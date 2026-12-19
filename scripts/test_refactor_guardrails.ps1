@@ -53,6 +53,10 @@ function Write-GuardrailFixture {
     Copy-Item -LiteralPath $releaseChangelogTestPath -Destination (Join-Path $RepositoryRoot "scripts\test_release_changelog_section.ps1")
     Copy-Item -LiteralPath $roslynRuntimeServicePath -Destination (Join-Path $RepositoryRoot "addons\godot_dotnet_mcp\plugin\runtime\plugin_roslyn_service.gd")
     Copy-Item -LiteralPath $dotnetBridgeProgramPath -Destination (Join-Path $RepositoryRoot "addons\godot_dotnet_mcp\.dotnet_bridge\Program.cs")
+    foreach ($helper in @("SafeXmlDocumentLoader.cs", "CsprojReader.cs", "CsprojWriteTool.cs")) {
+        $relativePath = "addons\godot_dotnet_mcp\.dotnet_bridge\$helper"
+        Copy-Item -LiteralPath (Join-Path $scriptRoot $relativePath) -Destination (Join-Path $RepositoryRoot $relativePath)
+    }
     Copy-Item -LiteralPath $dotnetBridgeRuntimeCliTestPath -Destination (Join-Path $RepositoryRoot "scripts\test_dotnet_bridge_runtime_cli.ps1")
     Set-Content -LiteralPath (Join-Path $RepositoryRoot "README.md") -Value $RootReadmeText -Encoding UTF8
     Set-Content -LiteralPath (Join-Path $RepositoryRoot "addons\godot_dotnet_mcp\README.md") -Value $AddonReadmeText -Encoding UTF8
@@ -120,7 +124,7 @@ jobs:
     Write-Utf8NoBom -Path (Join-Path $RepositoryRoot ".github\workflows\version-policy.yml") -Text @'
 name: version-policy
 on:
-  pull_request_target:
+  pull_request:
   merge_group:
 '@
     Write-Utf8NoBom -Path (Join-Path $RepositoryRoot ".github\workflows\publish-plugin.yml") -Text @'
