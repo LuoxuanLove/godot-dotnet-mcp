@@ -1,0 +1,36 @@
+tests/godot_plugin_harness_fixture/tests/system_project_executor_contract_test.gd
+  s_8f17038b33b01e::t_9d72891bbabe56 845
+addons/godot_dotnet_mcp/plugin/runtime/mcp_editor_debugger_bridge.gd
+  s_8f17038b33b01e::t_7a13b491f3c499 103-106
+addons/godot_dotnet_mcp/tools/core/tool_loader_context_service.gd
+  s_8f17038b33b01e::t_9d72891bbabe56 54
+addons/godot_dotnet_mcp/tools/system/impl_project.gd
+  s_8f17038b33b01e::t_7a13b491f3c499 45-46,1943-1946,2170-2176
+addons/godot_dotnet_mcp/plugin/runtime/server_runtime_node_lifecycle_service.gd
+  s_8f17038b33b01e::t_9d72891bbabe56 152-156
+tests/godot_plugin_harness_fixture/tests/tool_loader_reload_service_contract_test.gd
+  s_8f17038b33b01e::t_9d72891bbabe56 34,62,175-176,180-181
+addons/godot_dotnet_mcp/tools/scene/executor.gd
+  s_8f17038b33b01e::t_7a13b491f3c499 185,189,196,200,207-209
+  s_8f17038b33b01e::t_528cadcbf5c251 210-211
+addons/godot_dotnet_mcp/plugin/runtime/async_process_runner.gd
+  s_8f17038b33b01e::t_7a13b491f3c499 35-37,70-84,98,147,160-172
+addons/godot_dotnet_mcp/tools/core/tool_loader_reload_service.gd
+  s_8f17038b33b01e::t_9d72891bbabe56 61-62,65-66,73-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eb2b0355cb925fa351bf631a7cc963abd4789aa6",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
