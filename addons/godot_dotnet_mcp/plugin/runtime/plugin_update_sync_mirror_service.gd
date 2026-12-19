@@ -45,6 +45,7 @@ const UPDATE_SYNC_STALE_ADDON_FILES := [
 	"tools/ui_tools.gd.uid"
 ]
 const ROLLBACK_CREATED_DIRS_KEY := "__created_dirs"
+static var _recovery_backup := RegEx.create_from_string("^\\..+\\.[0-9]+-[0-9]+\\.bak$")
 
 
 func sync_archive_to_addon(archive_path: String, addon_root_path: String) -> Dictionary:
@@ -287,6 +288,8 @@ func validate_archive_files(expected_files: Dictionary) -> String:
 
 func should_skip_path(relative_path: String) -> bool:
 	var normalized := normalize_relative_path(relative_path)
+	if _recovery_backup.search(normalized.get_file()) != null:
+		return true
 	if normalized.is_empty() or normalized.begins_with("/") or normalized.begins_with("../") or normalized.ends_with("/..") or normalized.find("/../") != -1 or normalized.find(":") != -1:
 		return true
 	if normalized == ".git" or normalized.begins_with(".git/"):

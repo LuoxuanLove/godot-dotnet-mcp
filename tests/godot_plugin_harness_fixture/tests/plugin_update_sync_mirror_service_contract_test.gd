@@ -112,6 +112,13 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	probe.fail_publish = false
 	probe.lock_temp = false
 	probe.fail_restore = false
+	var retained := ""
+	for entry in DirAccess.get_files_at(root):
+		if entry.ends_with(".bak"):
+			retained = root.path_join(entry)
+	var retry := service.delete_stale_paths(root, {})
+	if retained.is_empty() or not service.should_skip_path(retained.get_file()) or not retry.success or FileAccess.get_file_as_string(retained) != "original":
+		return _failure("A cleanup retry must preserve the original file retained for manual recovery.")
 	_remove_tree(root)
 	var journal := {}
 	for name in ["a", "b"]:
