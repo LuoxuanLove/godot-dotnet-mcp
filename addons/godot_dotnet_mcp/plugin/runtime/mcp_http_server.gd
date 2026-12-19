@@ -242,7 +242,14 @@ func handle_jsonrpc_request_async(body: String, session_id: String = "") -> Dict
 		if not _ensure_runtime_ready_for_requests():
 			return _build_json_rpc_service_unavailable_response(body)
 	return await _service_bundle.get_json_rpc_request_service().handle_request_async(body, session_id)
-func get_tool_loader_status() -> Dictionary: return peek_tool_loader_status()
+func get_tool_loader_status() -> Dictionary:
+	if _service_bundle == null:
+		return {
+			"initialized": false, "healthy": false, "status": "uninitialized",
+			"tool_count": 0, "exposed_tool_count": 0, "category_count": 0,
+			"tool_load_error_count": 0, "catalog_revision": 0, "last_summary": {}
+		}
+	return peek_tool_loader_status()
 func peek_tool_loader_status() -> Dictionary: return {} if _service_bundle == null else _service_bundle.get_tool_loader_supervisor().get_status()
 func peek_light_tool_loader_status() -> Dictionary: return {} if _service_bundle == null else _service_bundle.get_tool_loader_supervisor().get_light_status()
 func get_all_tools_by_category() -> Dictionary:
@@ -388,7 +395,9 @@ func _jsonrpc_entry_requires_tool_runtime(entry) -> bool:
 		var params = message.get("params", {})
 		if params is Dictionary:
 			var uri := str((params as Dictionary).get("uri", ""))
-			return uri.begins_with("godot-dotnet-mcp://tools/catalog")
+			return uri.begins_with("godot-dotnet-mcp://tools/catalog") or uri in [
+				"godot-dotnet-mcp://logs/editor/output", "godot-dotnet-mcp://logs/editor/errors"
+			]
 		return false
 	return true
 

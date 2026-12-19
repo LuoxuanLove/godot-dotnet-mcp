@@ -28,6 +28,8 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return stable_failure_result
 
 	var loader_status: Dictionary = _server.get_tool_loader_status()
+	if loader_status.get("status") != "uninitialized" or loader_status.get("tool_count") != 0:
+		return _failure("A cold public status query should return explicit uninitialized counts.")
 	if _server.get("_service_bundle") != null:
 		return _failure("HTTP server status reads should not create the service bundle before runtime work is requested.")
 	var loader_required_keys := ["initialized", "healthy", "status", "tool_count", "exposed_tool_count", "category_count", "tool_load_error_count", "last_summary"]

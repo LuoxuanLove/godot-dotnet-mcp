@@ -32,15 +32,6 @@ const SCRIPT_TEMPLATE_URI := "godot-dotnet-mcp://script/{path}"
 const RESOURCE_TEMPLATE_URI := "godot-dotnet-mcp://resource/{path}"
 const REDACTED_VALUE := "[redacted]"
 const SENSITIVE_KEY_PARTS := ["token", "password", "secret", "api_key", "apikey", "authorization", "credential", "private_key", "privatekey"]
-const SENSITIVE_TEXT_KEYS := [
-	"token", "password", "secret",
-	"api_key", "apikey", "api-key", "apiKey", "x-api-key", "x.api.key", "xApiKey",
-	"authorization", "credential",
-	"private_key", "private-key", "privateKey",
-	"access_token", "access-token", "accessToken",
-	"refresh_token", "refresh-token", "refreshToken",
-	"client_secret", "client-secret", "clientSecret"
-]
 const URL_SCHEME_CHARS := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-."
 const URL_SCHEME_FIRST_CHARS := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 const MAX_RESOURCE_TEXT_BYTES := 524288
@@ -368,17 +359,22 @@ func _build_editor_log_payload(resource_uri: String, action: String, args: Dicti
 	}
 	var loader = _get_loader()
 	if loader == null or not loader.has_method("execute_tool"):
-		payload["error"] = "Tool loader is unavailable."
+		payload["error"] = _text("mcp_log_loader_unavailable", "Tool loader is unavailable.")
 		payload["toolLoaderStatus"] = _get_loader_status_safe()
 		return payload
-	var result = loader.execute_tool("debug", "editor_log", args)
+	var log_args := args.duplicate()
+	log_args["action"] = action
+	var result = loader.execute_tool("debug", "editor_log", log_args)
+	payload["toolLoaderStatus"] = _get_loader_status_safe()
 	if not (result is Dictionary):
-		payload["error"] = "Editor log reader returned an invalid response."
+		payload["error"] = _text("mcp_log_invalid_reply", "Editor log reader returned an invalid response.")
 		return payload
 	var result_dict := result as Dictionary
 	if not bool(result_dict.get("success", false)):
-		payload["error"] = str(result_dict.get("error", result_dict.get("message", "Editor log reader failed.")))
-		payload["details"] = result_dict.get("data", {})
+		var fallback := _text("mcp_log_read_failed", "Editor log reader failed.")
+		var message := str(result_dict.get("error", result_dict.get("message", fallback)))
+		payload["error"] = fallback if message.begins_with("EditorLog not accessible") else _redact_sensitive_text(message)
+		payload["details"] = _redact_sensitive_value(result_dict.get("data", {}))
 		return payload
 	payload["available"] = true
 	var data = result_dict.get("data", {})
@@ -387,21 +383,20 @@ func _build_editor_log_payload(resource_uri: String, action: String, args: Dicti
 			payload[str(key)] = _redact_sensitive_value((data as Dictionary)[key])
 	else:
 		payload["data"] = _redact_sensitive_value(data)
-	payload["toolLoaderStatus"] = _get_loader_status_safe()
 	return payload
 
 
 func _build_activity_status_payload() -> Dictionary:
 	var registry = _get_activity_registry()
 	if registry != null and registry.has_method("get_status"):
-		return registry.get_status()
+		return _redact_sensitive_value(registry.get_status(), true)
 	return _empty_activity_status()
 
 
 func _build_activity_recent_payload() -> Dictionary:
 	var registry = _get_activity_registry()
 	if registry != null and registry.has_method("get_recent"):
-		return registry.get_recent(20)
+		return _redact_sensitive_value(registry.get_recent(20), true)
 	return _empty_activity_recent()
 
 
@@ -411,7 +406,7 @@ func _build_activity_call_payload(call_id: String) -> Dictionary:
 		return {"found": false, "call_id": normalized_call_id, "error": "Missing activity call id."}
 	var registry = _get_activity_registry()
 	if registry != null and registry.has_method("get_call"):
-		return registry.get_call(normalized_call_id)
+		return _redact_sensitive_value(registry.get_call(normalized_call_id), true)
 	return {"found": false, "call_id": normalized_call_id}
 
 
@@ -532,21 +527,25 @@ func _mime_type_for_path(path: String) -> String:
 	return "text/plain"
 
 
-func _redact_sensitive_value(value):
+func _redact_sensitive_value(value, activity: bool = false):
 	match typeof(value):
 		TYPE_DICTIONARY:
 			var redacted := {}
 			for key in value:
 				var key_text := str(key)
-				if _is_sensitive_key(key_text):
+				if activity and key_text in ["connection_id", "request_id", "agent_context", "scene", "script", "path", "source", "dest"]:
+					continue
+				if activity and key_text == "error" and not str(value[key]).is_empty():
+					redacted[key_text] = REDACTED_VALUE
+				elif _is_sensitive_key(key_text):
 					redacted[key_text] = REDACTED_VALUE
 				else:
-					redacted[key_text] = _redact_sensitive_value(value[key])
+					redacted[key_text] = _redact_sensitive_value(value[key], activity)
 			return redacted
 		TYPE_ARRAY:
 			var redacted := []
 			for item in value:
-				redacted.append(_redact_sensitive_value(item))
+				redacted.append(_redact_sensitive_value(item, activity))
 			return redacted
 		TYPE_STRING, TYPE_STRING_NAME:
 			return _redact_sensitive_text(str(value))
@@ -563,11 +562,8 @@ func _is_sensitive_key(key: String) -> bool:
 
 
 func _redact_sensitive_text(text: String) -> String:
-	var redacted := _redact_url_credentials(text)
-	redacted = _redact_after_marker(redacted, "bearer ", true)
-	for key in SENSITIVE_TEXT_KEYS:
-		redacted = _redact_after_key_delimiter(redacted, str(key))
-	return redacted
+	var redacted := MCPDebugBufferScript.redact_assignment(text)
+	return _redact_after_marker(_redact_url_credentials(redacted), "bearer ", true)
 
 
 func _redact_after_marker(text: String, marker: String, stop_on_space: bool = false) -> String:
@@ -595,58 +591,6 @@ func _redact_after_marker(text: String, marker: String, stop_on_space: bool = fa
 	return result
 
 
-func _redact_after_key_delimiter(text: String, key: String) -> String:
-	var search_from := 0
-	var result := text
-	var lower_key := key.to_lower()
-	while true:
-		var lower_result := result.to_lower()
-		var key_index := lower_result.find(lower_key, search_from)
-		if key_index == -1:
-			return result
-		if not _is_sensitive_text_key_match(result, key_index, key.length()):
-			search_from = key_index + key.length()
-			continue
-		var delimiter_index := key_index + key.length()
-		while delimiter_index < result.length():
-			var delimiter_ch := result.substr(delimiter_index, 1)
-			if delimiter_ch != " " and delimiter_ch != "\t" and delimiter_ch != "\"" and delimiter_ch != "'":
-				break
-			delimiter_index += 1
-		if delimiter_index >= result.length():
-			return result
-		var delimiter := result.substr(delimiter_index, 1)
-		if delimiter != ":" and delimiter != "=":
-			search_from = key_index + key.length()
-			continue
-		var value_start := delimiter_index + 1
-		while value_start < result.length():
-			var start_ch := result.substr(value_start, 1)
-			if start_ch != " " and start_ch != "\t" and start_ch != "\"" and start_ch != "'":
-				break
-			value_start += 1
-		var value_end := value_start
-		while value_end < result.length():
-			var ch := result.substr(value_end, 1)
-			if ch == "\n" or ch == "\r" or ch == ";" or ch == "," or ch == "&" or ch == "\"" or ch == "'":
-				break
-			value_end += 1
-		result = result.substr(0, value_start) + REDACTED_VALUE + result.substr(value_end)
-		search_from = value_start + REDACTED_VALUE.length()
-	return result
-
-
-func _is_sensitive_text_key_match(text: String, key_index: int, key_length: int) -> bool:
-	if key_index > 0 and _is_key_token_char(text.substr(key_index - 1, 1)):
-		return false
-	var after_index := key_index + key_length
-	if after_index < text.length() and _is_key_token_char(text.substr(after_index, 1)):
-		return false
-	return true
-
-
-func _is_key_token_char(ch: String) -> bool:
-	return not ch.is_empty() and URL_SCHEME_CHARS.find(ch) != -1
 
 
 func _redact_url_credentials(text: String) -> String:

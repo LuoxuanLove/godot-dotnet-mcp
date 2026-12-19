@@ -89,6 +89,76 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	_server = HttpServerScript.new()
 	_server.initialize(0, "127.0.0.1", false)
 
+	var output := Node.new()
+	output.name = "Output"
+	var label := RichTextLabel.new()
+	label.text = "Contract output\nWARNING: diagnostic fixture\n{\"password\":\"sample,private-tail & more\"}"
+	label.text += "\nprivate_key=\"sample\nprivate-tail\"\nOther message"
+	label.text += "\nWARNING: " + JSON.stringify({"message": JSON.stringify({"api_key": "private-tail"})})
+	label.text += "\nWARNING: " + JSON.stringify({"message": JSON.stringify({"api.key": "private-tail"})})
+	label.text += "\nERROR: " + JSON.stringify({"message": "Unexpected token \"foo\" on line 42"})
+	label.text += "\nprivate.key='private-tail\nWARNING: next record"
+	label.text += "\nERROR: Can't load scene"
+	label.text += "\nWARNING: received unexpected token: private-tail"
+	label.text += "\npassword=\nERROR: fresh diagnostic"
+	label.text += "\nWARNING: BUILD_TOKEN=private-tail\nERROR: DB_PASSWORD=private-tail"
+	label.text += "\nWARNING: auth failed Bearer private-tail\nERROR: https://demo:private-tail@host.invalid/path"
+	label.text += "\nprivate_key=\"first\n" + "continuation\n".repeat(8) + "private-tail\"\nLast safe message"
+	label.text += "\nERROR: https://demo:private-tail;token=example@host.invalid/path"
+	label.text += "\nprivate_key=\"first\nend\" password=\"second\nprivate-tail\""
+	label.text += "\nWARNING: API Key: private-tail"
+	label.text += "\nWARNING: Bearer token=\"sample private-tail\""
+	label.text += "\npassword=\"first\nInvalid private-tail\"\npassword=\n  \"private-tail\""
+	label.text += "\nParse Error: Unexpected token: IDENTIFIER at line 42"
+	label.text += "\nERROR: " + JSON.stringify({"message": "Parse Error: Unexpected token: NAME at line 93"})
+	label.text += "\nprivate_key=\"unfinished\nWARNING: password=\"second\nInvalid private-tail\""
+	label.text += "\npassword=\"first\nInvalid private-tail\" token=sample"
+	label.text += "\npassword=\"first\nInvalid token=sample\nInvalid private-tail\""
+	label.text += "\npassword=\"first\nInvalid token='sample'\nInvalid private-tail\""
+	label.text += "\nprivate_key=\"unfinished\nWARNING: token=sample password=\"second\nInvalid private-tail\""
+	label.text += "\npassword=\"first\nInvalid private-tail\nend token=\""
+	label.text += "\npassword=\"first\nERROR: {\"message\":\"Embedded failure\"}\nInvalid private-tail\""
+	output.add_child(label)
+	_tree.root.add_child(output)
+	var first_read := await _read_json_resource(EDITOR_LOG_OUTPUT_URI, 901)
+	var error_read := await _read_json_resource(EDITOR_LOG_ERRORS_URI, 902)
+	var diagnosis: Dictionary = await _json_rpc("tools/call", {"name": "system_runtime_diagnose", "arguments": {"include_gd_errors": true, "include_compile_errors": false}}, 904)
+	output.free()
+	var lines: Array = first_read.get("payload", {}).get("lines", [])
+	if JSON.stringify([lines, error_read]).contains("private-tail") or not lines.has("Other message") or not lines.has("Last safe message"):
+		return _failure("Quoted credentials must be masked through their closing quote.")
+	if not first_read.get("payload", {}).get("available", false) or not lines.has("Contract output"):
+		return _failure("A first log resource read must initialize the loader and return Output lines.")
+	var rendered := JSON.stringify(diagnosis)
+	if rendered.contains("private-tail") or not rendered.contains("Unexpected token") or not rendered.contains("next record"):
+		return _failure("Runtime diagnosis must mask credentials without swallowing ordinary parser errors.")
+	if not rendered.contains("IDENTIFIER at line 42"):
+		return _failure("Parser token diagnostics must retain the token and source line.")
+	if not rendered.contains("Can't load scene") or not rendered.contains("fresh diagnostic"):
+		return _failure("Apostrophes and empty assignments must preserve subsequent diagnostics.")
+	if not rendered.contains("NAME at line 93"):
+		return _failure("Parser diagnostics inside JSON messages must retain locations.")
+	if not lines.has("WARNING: [redacted]"):
+		return _failure("A new credential warning should preserve only its severity.")
+	var buffer := preload("res://addons/godot_dotnet_mcp/tools/mcp_debug_buffer.gd")
+	var recovered := buffer.editor_lines("private_key=\"unfinished\nWARNING: next record\nERROR: {\"message\":\"Missing node\"}")
+	if recovered.size() != 3 or not recovered.has("WARNING: next record") or not recovered[2].contains("Missing node"):
+		return _failure("A separate JSON diagnostic cannot close a truncated credential.")
+	var trailing := buffer.editor_lines("private_key=\"unfinished\nERROR: {\"message\":\"Missing node\"}\nBuild completed")
+	var ambiguous := buffer.editor_lines("private_key=\"unfinished\nERROR: Missing node\nWARNING: password=\"second")
+	if not ambiguous.has("ERROR: [redacted]") or not ambiguous.has("WARNING: [redacted]"):
+		return _failure("Ambiguous credential continuations must keep explicit severity markers.")
+	if not trailing.has("Build completed") or not JSON.stringify(trailing).contains("Missing node"):
+		return _failure("An independent error must release an unterminated credential before the next status.")
+	for ending in ["end token=\"", "Invalid end token=\"", "Invalid end token=\"  ", "Invalid end token=\"\r\n", "Invalid end token=\" status=ok"]:
+		var sensitive := buffer.editor_lines("password=\"first\nInvalid private-tail\n" + ending)
+		if JSON.stringify(sensitive).contains("private-tail"):
+			return _failure("Ambiguous terminal delimiters must preserve masking.")
+	if not rendered.contains("Embedded failure") or not JSON.stringify(error_read).contains("Embedded failure"):
+		return _failure("Structured errors inside a quoted span should survive redaction.")
+	if error_read.get("payload", {}).get("error_count", 0) != 20:
+		return _failure("The errors resource must execute get_errors with warnings enabled.")
+
 	var initialize_response: Dictionary = await _json_rpc("initialize", {}, 1)
 	var initialize_result = initialize_response.get("result", {})
 	if not (initialize_result is Dictionary):
@@ -386,6 +456,14 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		if _contains_tool_name_recursive(visible_tool_catalog_payload, removed_tool_name):
 			return _failure("visible tool catalog should not expose removed public tool %s." % removed_tool_name)
 
+	var registry = _server.get("_service_bundle").get("_tool_activity_registry")
+	var private_call: Dictionary = registry.begin_call("debug_probe", "debug", "probe", {"path": "private-path"}, {"task": "private-task"}, {"request_id": "private-request"})
+	registry.finish_call(private_call.call_id, false, "private-name@example.invalid: res://private-scope/Absent.gd")
+	for uri in [ACTIVITY_STATUS_URI, ACTIVITY_RECENT_URI, "godot-dotnet-mcp://activity/call/" + private_call.call_id]:
+		var activity_record := await _read_json_resource(uri, 903)
+		var serialized := JSON.stringify(activity_record)
+		if not serialized.contains(private_call.call_id) or serialized.contains("private-"):
+			return _failure("Activity resources must retain call IDs and withhold private request data.")
 	var activity_status := await _read_json_resource(ACTIVITY_STATUS_URI, 30)
 	if not bool(activity_status.get("ok", false)):
 		return _failure(str(activity_status.get("error", "activity status resource failed")))

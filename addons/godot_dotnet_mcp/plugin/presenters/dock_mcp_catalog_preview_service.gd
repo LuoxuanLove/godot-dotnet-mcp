@@ -229,7 +229,7 @@ func _error_preview(kind: String, id: String, error: String, arguments: Dictiona
 
 func _build_resources_context(server_controller):
 	var context = MCPResourcesServiceContextScript.new()
-	context.get_tool_loader = Callable(self, "_get_tool_loader").bind(server_controller)
+	context.get_tool_loader = Callable(self, "_get_resource_loader").bind(server_controller)
 	context.get_tool_loader_status = Callable(self, "_get_tool_loader_status").bind(server_controller)
 	context.get_tool_activity_registry = Callable(self, "_get_tool_activity_registry").bind(server_controller)
 	context.sanitize_for_json = Callable(self, "_sanitize_for_json")
@@ -240,6 +240,14 @@ func _build_prompts_context(server_controller):
 	var context = MCPPromptsServiceContextScript.new()
 	context.get_tool_loader_status = Callable(self, "_get_tool_loader_status").bind(server_controller)
 	return context
+
+
+func _get_resource_loader(server_controller):
+	if server_controller != null and server_controller.has_method("get_server"):
+		var server = server_controller.get_server()
+		if is_instance_valid(server) and server.has_method("get_initialized_tool_loader"):
+			return server.get_initialized_tool_loader()
+	return _get_tool_loader(server_controller)
 
 
 func _get_tool_loader(server_controller):

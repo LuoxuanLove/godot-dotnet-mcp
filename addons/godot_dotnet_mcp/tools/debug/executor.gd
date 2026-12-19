@@ -1129,13 +1129,16 @@ func _execute_editor_log(args: Dictionary) -> Dictionary:
 			return _error("Unknown action: %s" % action)
 
 
+func _editor_log_lines(rtl: RichTextLabel) -> PackedStringArray:
+	return MCPDebugBuffer.editor_lines(rtl.get_parsed_text())
+
+
 func _editor_log_get_output(args: Dictionary) -> Dictionary:
 	var rtl := _get_editor_log_rtl()
 	if rtl == null:
 		return _error("EditorLog not accessible — ensure plugin is running inside the Godot editor")
 	var limit := int(args.get("limit", 100))
-	var raw_text := rtl.get_parsed_text()
-	var all_lines := raw_text.split("\n")
+	var all_lines := _editor_log_lines(rtl)
 	var lines: Array[String] = []
 	for raw_line in all_lines:
 		var ln := raw_line.strip_edges()
@@ -1160,8 +1163,7 @@ func _editor_log_get_errors(args: Dictionary) -> Dictionary:
 		return _error("EditorLog not accessible — ensure plugin is running inside the Godot editor")
 	var limit := int(args.get("limit", 50))
 	var include_warnings := bool(args.get("include_warnings", true))
-	var raw_text := rtl.get_parsed_text()
-	var all_lines := raw_text.split("\n")
+	var all_lines := _editor_log_lines(rtl)
 	var errors: Array = []
 	var error_prefixes: Array[String] = ["ERROR:", "SCRIPT ERROR:", "USER ERROR:", "Parse Error:", "Invalid"]
 	var warning_prefixes: Array[String] = ["WARNING:", "USER WARNING:", "SCRIPT WARNING:"]
