@@ -266,7 +266,7 @@ func execute(tool_name: String, args: Dictionary) -> Dictionary:
 func execute_async(tool_name: String, args: Dictionary) -> Dictionary:
 	MCPDebugBuffer.record("debug", "system", "tool_async: %s" % tool_name)
 	if tool_name == "runtime_diagnose" and bool(args.get("include_compile_errors", true)) and bridge.has_method("call_atomic_async"):
-		var build: Dictionary = await bridge.call_atomic_async("debug_dotnet", {"action": "build"})
+		var build: Dictionary = await bridge.call_atomic_async("debug_dotnet", {"action": "build", "_process_scope": args.get("_process_scope")})
 		if bridge == null:
 			return {"success": false, "error": "Diagnostic session closed."}
 		return _execute_runtime_diagnose(args, build)
@@ -1637,7 +1637,10 @@ func _build_project_state_files_section(full_data: Dictionary) -> Dictionary:
 
 
 func _build_project_state_runtime_section(full_data: Dictionary) -> Dictionary:
+	var capabilities: Dictionary = full_data.get("runtime_capabilities", {})
 	return {
+		"compile_diagnostics_available": bool(capabilities.get("compile_diagnostics_available", false)),
+		"compile_diagnostics_source": str(capabilities.get("compile_diagnostics_source", "last_explicit_build")),
 		"running": bool(full_data.get("running", false)),
 		"runtime_bridge_status": str(full_data.get("runtime_bridge_status", "unknown")),
 		"session_count": int(full_data.get("session_count", 0)),

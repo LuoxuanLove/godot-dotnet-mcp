@@ -157,6 +157,11 @@ func _assert_process_waits_yield(tree: SceneTree) -> String:
 	script_file.close()
 	var arguments := PackedStringArray(["--headless", "--path", ProjectSettings.globalize_path("res://"), "--script", ProjectSettings.globalize_path(script_path)])
 	var frame_before := Engine.get_process_frames()
+	var denied := AsyncProcessRunner.Request.new()
+	denied.cancelled = true
+	var cancelled_before_start: Dictionary = await runner.run_async(OS.get_executable_path(), arguments, 10000, denied)
+	if cancelled_before_start.success or runner.is_busy():
+		return "An already cancelled request must not start a process."
 	var result: Dictionary = await runner.run_async(OS.get_executable_path(), arguments, 10000)
 	if not bool(result.get("success", false)) or int(result.get("data", {}).get("exit_code", -1)) != 0:
 		return "The asynchronous process fixture must exit successfully."

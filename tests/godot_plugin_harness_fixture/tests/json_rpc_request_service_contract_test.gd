@@ -11,10 +11,12 @@ class FakeCallbacks:
 	var received: Array[Dictionary] = []
 	var last_log: Dictionary = {}
 	var delayed_route_entered := false
+	var build_scope
 	var release_delayed_route := false
 
 	func route_json_rpc_async(method: String, params: Dictionary, id, has_id: bool) -> Dictionary:
-		if method == "contract/delayed":
+		if method == "tools/call" and params.get("name") == "system_runtime_diagnose":
+			build_scope = params.get("_process_scope")
 			delayed_route_entered = true
 			while not release_delayed_route:
 				await Engine.get_main_loop().process_frame
@@ -227,6 +229,8 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	if int(cancelled_response.get("status", 0)) != 202 or not bool(cancelled_response.get("_no_body", false)):
 		return _failure("JSON-RPC request service should accept cancellation notifications with 202 and no body.")
 	var cancellation_log := str(callbacks.last_log.get("message", ""))
+	if callbacks.build_scope == null or not callbacks.build_scope.expired():
+		return _failure("The routed build scope must be cancelled before the tool completes.")
 	if not cancellation_log.begins_with("Request cancelled by client: ") or cancellation_log.find("(pending)") == -1:
 		return _failure("JSON-RPC request service should log sanitized cancellation context.")
 	if cancellation_log.find("String:contract request") == -1 or cancellation_log.find("contract reason%s" % "S".repeat(20)) == -1:
@@ -265,8 +269,8 @@ func _run_delayed_request(service, state: Dictionary, request_id) -> void:
 	state["response"] = await service.handle_request_async(JSON.stringify({
 		"jsonrpc": "2.0",
 		"id": request_id,
-		"method": "contract/delayed",
-		"params": {}
+		"method": "tools/call",
+		"params": {"name": "system_runtime_diagnose"}
 	}))
 	state["done"] = true
 

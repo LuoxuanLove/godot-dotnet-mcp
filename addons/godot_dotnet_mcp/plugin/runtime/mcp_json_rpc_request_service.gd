@@ -6,6 +6,7 @@ const PluginSelfDiagnosticStore = preload("res://addons/godot_dotnet_mcp/plugin/
 const MCPJsonRpcEnvelopeValidator = preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_json_rpc_envelope_validator.gd")
 
 const MAX_CLIENT_LOG_FIELD_CHARS := 120
+const ProcessRunner = preload("res://addons/godot_dotnet_mcp/plugin/runtime/async_process_runner.gd")
 
 var _route_json_rpc_async := Callable()
 var _build_json_rpc_error := Callable()
@@ -31,6 +32,9 @@ func dispose() -> void:
 	_emit_request_received = Callable()
 	_log = Callable()
 	_cancelled_request_ids.clear()
+	for pending in _pending_request_ids.values():
+		if pending is ProcessRunner.Request:
+			pending.cancelled = true
 	_pending_request_ids.clear()
 
 
@@ -86,7 +90,11 @@ func handle_request_async(body: String) -> Dictionary:
 	if _route_json_rpc_async.is_valid():
 		if has_id:
 			var id_key := _request_id_key(id)
-			_pending_request_ids[id_key] = true
+			var scope := ProcessRunner.Request.new()
+			_pending_request_ids[id_key] = scope
+			if method == "tools/call" and params.get("name") in ["system_runtime_diagnose", "debug_dotnet"]:
+				params = params.duplicate()
+				params["_process_scope"] = scope
 			var routed_response: Dictionary = await _route_json_rpc_async.call(method, params, id, has_id)
 			_pending_request_ids.erase(id_key)
 			if _cancelled_request_ids.has(id_key):
@@ -138,6 +146,9 @@ func _mark_cancelled_request(params: Dictionary) -> void:
 	var reason := _sanitize_client_log_field(params.get("reason", ""))
 	var status := "pending" if _pending_request_ids.has(id_key) else "not_pending"
 	if status == "pending":
+		var scope = _pending_request_ids[id_key]
+		if scope is ProcessRunner.Request:
+			scope.cancelled = true
 		_cancelled_request_ids[id_key] = true
 	if reason.is_empty():
 		_log_message("Request cancelled by client: %s (%s)" % [id_log_key, status], "debug")

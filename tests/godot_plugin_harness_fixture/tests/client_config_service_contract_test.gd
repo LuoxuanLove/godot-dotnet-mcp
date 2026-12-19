@@ -7,8 +7,14 @@ const ClientConfigServiceScript = preload("res://addons/godot_dotnet_mcp/plugin/
 
 func run_case(_tree: SceneTree) -> Dictionary:
 	var service = ClientConfigServiceScript.new()
-	if not service._build_cli_invocation("client.cmd", PackedStringArray(["a&b"])).is_empty():
-		return _failure("Batch shims must reject shell control characters before execution.")
+	for shim in ["client.cmd", "client.bat"]:
+		for special in ["\r", "\n", "\"", "%", "!", "^", "&", "|", "<", ">"]:
+			var tokens := PackedStringArray(["a" + special + "b"])
+			if not service._build_cli_invocation(shim, tokens).is_empty() or not service._build_windows_cli_command_line(shim, tokens).is_empty():
+				return _failure("Batch and terminal commands must reject control characters.")
+	var silent: Dictionary = service._cli_process_result({"success": true, "data": {"exit_code": 2}})
+	if silent.success or silent.message.is_empty():
+		return _failure("Silent nonzero exits must provide a diagnostic.")
 	if service._build_cli_invocation("client.cmd", PackedStringArray(["mcp", "add", "http://127.0.0.1:3000/mcp"])).is_empty():
 		return _failure("Ordinary MCP registration arguments must work with batch shims.")
 

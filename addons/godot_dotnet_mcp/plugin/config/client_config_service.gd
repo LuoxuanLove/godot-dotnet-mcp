@@ -500,7 +500,7 @@ func remove_config_entry(
 
 
 func execute_cli_command(_executable_path: String, _arguments: PackedStringArray) -> Dictionary:
-	return {"success": false, "exit_code": -1, "output": [], "message": "CLI commands require execute_cli_command_async."}
+	return {"success": false, "exit_code": -1, "output": [], "message": tr("CLI commands require execute_cli_command_async.")}
 
 
 func execute_cli_command_async(executable_path: String, arguments: PackedStringArray) -> Dictionary:
@@ -515,13 +515,13 @@ func execute_cli_command_async(executable_path: String, arguments: PackedStringA
 
 	var invocation = _build_cli_invocation(command, arguments)
 	if invocation.is_empty():
-		return {"success": false, "exit_code": -1, "output": [], "message": "Unsupported batch command argument."}
+		return {"success": false, "exit_code": -1, "output": [], "message": tr("Unsupported batch command argument.")}
 	var result: Dictionary = await _process_runner.run_async(str(invocation.get("command", "")), invocation.get("arguments", PackedStringArray()), CLI_COMMAND_TIMEOUT_MSEC)
 	return _cli_process_result(result)
 
 
 func launch_desktop_client(_executable_path: String, _arguments: PackedStringArray, _working_directory: String) -> Dictionary:
-	return {"success": false, "error": "async_required", "message": "Desktop launch requires launch_desktop_client_async."}
+	return {"success": false, "error": "async_required", "message": tr("Desktop launch requires launch_desktop_client_async.")}
 
 
 func launch_desktop_client_async(executable_path: String, arguments: PackedStringArray, working_directory: String) -> Dictionary:
@@ -594,16 +594,22 @@ func launch_cli_client_in_terminal(executable_path: String, arguments: PackedStr
 	return _launch_powershell_terminal(script)
 
 
+func _safe_cmd_tokens(executable_path: String, arguments: PackedStringArray) -> bool:
+	var tokens := PackedStringArray([executable_path])
+	tokens.append_array(arguments)
+	for token in tokens:
+		for special in ["\r", "\n", "\"", "%", "!", "^", "&", "|", "<", ">"]:
+			if token.contains(special):
+				return false
+	return true
+
+
 func _build_cli_invocation(executable_path: String, arguments: PackedStringArray) -> Dictionary:
 	var lower_path = executable_path.to_lower()
 	if lower_path.ends_with(".cmd") or lower_path.ends_with(".bat"):
 		# Batch shims cross a command interpreter even when the parent uses an argv array.
-		var tokens := PackedStringArray([executable_path])
-		tokens.append_array(arguments)
-		for token in tokens:
-			for special in ["\r", "\n", "\"", "%", "!", "^", "&", "|", "<", ">"]:
-				if token.contains(special):
-					return {}
+		if not _safe_cmd_tokens(executable_path, arguments):
+			return {}
 		var wrapped_args := PackedStringArray(["/d", "/v:off", "/c", executable_path])
 		wrapped_args.append_array(arguments)
 		return {
@@ -625,6 +631,8 @@ func _cli_process_result(result: Dictionary) -> Dictionary:
 		output_text += "\nCLI command timed out after %d ms." % CLI_COMMAND_TIMEOUT_MSEC
 	if not bool(result.get("success", false)):
 		output_text += "\n" + str(result.get("error", "CLI process failed."))
+	if output_text.is_empty() and int(data.get("exit_code", -1)) != 0:
+		output_text = tr("CLI process exited with code %d.") % int(data.get("exit_code", -1))
 	return {
 		"success": bool(result.get("success", false)) and int(data.get("exit_code", -1)) == 0 and not timed_out and not bool(data.get("cancelled", false)),
 		"exit_code": int(data.get("exit_code", -1)),
@@ -675,6 +683,8 @@ func _launch_powershell_terminal(script: String) -> Dictionary:
 
 func _launch_windows_cli_terminal(executable_path: String, arguments: PackedStringArray, working_directory: String) -> Dictionary:
 	var command_line = _build_windows_cli_command_line(executable_path, arguments)
+	if not _safe_cmd_tokens(working_directory, PackedStringArray()) or command_line.is_empty():
+		return {"success": false, "message": tr("Unsupported terminal argument.")}
 	var cmd_script = "cd /d %s && %s" % [
 		_to_cmd_literal(working_directory),
 		command_line
@@ -682,7 +692,7 @@ func _launch_windows_cli_terminal(executable_path: String, arguments: PackedStri
 	var pid = OS.create_process(
 		"cmd.exe",
 		PackedStringArray([
-			"/k",
+			"/d", "/v:off", "/k",
 			cmd_script
 		]),
 		true
@@ -695,6 +705,8 @@ func _launch_windows_cli_terminal(executable_path: String, arguments: PackedStri
 
 
 func _build_windows_cli_command_line(executable_path: String, arguments: PackedStringArray) -> String:
+	if not _safe_cmd_tokens(executable_path, arguments):
+		return ""
 	var lower_path = executable_path.to_lower()
 	var command_parts := PackedStringArray()
 	if lower_path.ends_with(".cmd") or lower_path.ends_with(".bat"):

@@ -84,25 +84,34 @@ func _handle_config_client_action_requested_async(client_id: String) -> void:
 
 
 func handle_config_client_launch_requested(client_id: String) -> void:
+	if _is_client_action_running():
+		_show_config_message(_localization.get_text("config_client_action_already_running"))
+		return
+	_begin_client_action(client_id)
+	await _launch_client(client_id)
+	_finish_client_action()
+
+
+func _launch_client(client_id: String) -> void:
 	var client_statuses = _get_client_install_statuses.call() if _get_client_install_statuses.is_valid() else {}
 	match client_id:
 		"claude_desktop":
-			_launch_desktop_agent(_get_client_display_name("claude_desktop"), client_statuses.get("claude_desktop", {}), PackedStringArray())
+			await _launch_desktop_agent(_get_client_display_name("claude_desktop"), client_statuses.get("claude_desktop", {}), PackedStringArray())
 		"cursor":
-			_launch_cursor_for_current_project(client_statuses.get("cursor", {}))
+			await _launch_cursor_for_current_project(client_statuses.get("cursor", {}))
 		"trae":
-			_launch_desktop_agent_for_current_project(
+			await _launch_desktop_agent_for_current_project(
 				_get_client_display_name("trae"),
 				client_statuses.get("trae", {})
 			)
 		"antigravity":
-			_launch_desktop_agent(
+			await _launch_desktop_agent(
 				_get_client_display_name("antigravity"),
 				client_statuses.get("antigravity", {}),
 				PackedStringArray()
 			)
 		"codex_desktop":
-			_launch_desktop_agent(_get_client_display_name("codex_desktop"), client_statuses.get("codex_desktop", {}), PackedStringArray())
+			await _launch_desktop_agent(_get_client_display_name("codex_desktop"), client_statuses.get("codex_desktop", {}), PackedStringArray())
 		"claude_code":
 			_launch_cli_agent_for_current_project(client_id, _get_client_display_name("claude_code"), client_statuses.get("claude_code", {}))
 		"codex":
@@ -110,18 +119,18 @@ func handle_config_client_launch_requested(client_id: String) -> void:
 		"gemini":
 			_launch_cli_agent_for_current_project(client_id, _get_client_display_name("gemini"), client_statuses.get("gemini", {}))
 		"opencode_desktop":
-			_launch_desktop_agent(_get_client_display_name("opencode_desktop"), client_statuses.get("opencode_desktop", {}), PackedStringArray())
+			await _launch_desktop_agent(_get_client_display_name("opencode_desktop"), client_statuses.get("opencode_desktop", {}), PackedStringArray())
 		"opencode":
 			_launch_cli_agent_for_current_project(client_id, _get_client_display_name("opencode"), client_statuses.get("opencode", {}))
 		"windsurf":
-			_launch_desktop_agent_for_current_project(
+			await _launch_desktop_agent_for_current_project(
 				_get_client_display_name("windsurf"),
 				client_statuses.get("windsurf", {})
 			)
 		"qwen":
 			_launch_cli_agent_for_current_project(client_id, _get_client_display_name("qwen"), client_statuses.get("qwen", {}))
 		"cherry_studio":
-			_launch_desktop_agent(_get_client_display_name("cherry_studio"), client_statuses.get("cherry_studio", {}), PackedStringArray())
+			await _launch_desktop_agent(_get_client_display_name("cherry_studio"), client_statuses.get("cherry_studio", {}), PackedStringArray())
 		_:
 			_show_config_message(_localization.get_text("msg_client_launch_unsupported"))
 

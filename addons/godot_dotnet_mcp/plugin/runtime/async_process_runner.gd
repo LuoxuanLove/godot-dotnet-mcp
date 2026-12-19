@@ -7,22 +7,40 @@ const MAX_OUTPUT_BYTES := 256 * 1024
 const EXIT_CONFIRMATION_MSEC := 1000
 const MAX_ACTIVE_PROCESSES := 4
 
+class Request:
+	extends RefCounted
+
+	var cancelled := false
+	var deadline := 0
+
+	func expired() -> bool:
+		return cancelled or (deadline > 0 and Time.get_ticks_msec() >= deadline)
+
+
 var _active_processes: Dictionary = {}
 var _generation := 0
 
 
-func run_async(executable: String, arguments: PackedStringArray, timeout_msec: int = 30000) -> Dictionary:
+func is_busy() -> bool:
+	return not _active_processes.is_empty()
+
+
+func run_async(executable: String, arguments: PackedStringArray, timeout_msec: int = 30000, request: Request = null, on_started: Callable = Callable()) -> Dictionary:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null:
-		return {"success": false, "error": "Process execution requires an active SceneTree."}
+		return {"success": false, "error": tr("Process execution requires an active SceneTree.")}
+	if request != null and request.expired():
+		return {"success": false, "error": tr("Process request cancelled.")}
 	if _active_processes.size() >= MAX_ACTIVE_PROCESSES:
-		return {"success": false, "error": "Too many active subprocesses."}
+		return {"success": false, "error": tr("Too many active subprocesses.")}
 	var process := OS.execute_with_pipe(executable, arguments, false)
 	var pid := int(process.get("pid", -1))
 	if pid <= 0:
-		return {"success": false, "error": "Failed to start process.", "data": {"pid": pid}}
+		return {"success": false, "error": tr("Failed to start process."), "data": {"pid": pid}}
 	var generation := _generation
 	_active_processes[pid] = true
+	if on_started.is_valid():
+		on_started.call()
 	var started := Time.get_ticks_msec()
 	var deadline := started + clampi(timeout_msec, 1, MAX_TIMEOUT_MSEC)
 	var stdout := PackedByteArray()
@@ -31,40 +49,61 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 	var timed_out := false
 	var cancelled := false
 	while OS.is_process_running(pid):
-		if Time.get_ticks_msec() >= deadline or generation != _generation:
-			timed_out = generation == _generation
-			cancelled = not timed_out
+		cancelled = generation != _generation or (request != null and request.expired())
+		if Time.get_ticks_msec() >= deadline or cancelled:
+			timed_out = not cancelled
 			break
 		truncated = _read_output(process.get("stdio"), stdout) or truncated
 		truncated = _read_output(process.get("stderr"), stderr) or truncated
 		await tree.process_frame
 	var kill_error := OK
-	cancelled = generation != _generation
 	if OS.is_process_running(pid):
-		kill_error = OS.kill(pid)
+		if OS.get_name() == "Windows" and executable.to_lower().ends_with("cmd.exe"):
+			# The tracked batch interpreter owns the configuration worker.
+			var system_dir := OS.get_environment("SystemRoot").path_join("System32")
+			var terminator := OS.create_process(system_dir.path_join("taskkill.exe"), PackedStringArray(["/PID", str(pid), "/T", "/F"]))
+			var stop_deadline := Time.get_ticks_msec() + EXIT_CONFIRMATION_MSEC
+			while terminator > 0 and OS.is_process_running(terminator) and Time.get_ticks_msec() < stop_deadline:
+				await tree.process_frame
+			if terminator <= 0 or OS.get_process_exit_code(terminator) != 0:
+				kill_error = FAILED
+		if OS.is_process_running(pid):
+			var parent_error := OS.kill(pid)
+			if kill_error == OK:
+				kill_error = parent_error
 		var exit_deadline := Time.get_ticks_msec() + EXIT_CONFIRMATION_MSEC
 		while OS.is_process_running(pid) and Time.get_ticks_msec() < exit_deadline:
 			await tree.process_frame
 	var still_running := OS.is_process_running(pid)
-	truncated = _read_output(process.get("stdio"), stdout) or truncated
-	truncated = _read_output(process.get("stderr"), stderr) or truncated
+	var exit_code := OS.get_process_exit_code(pid) if not still_running else -1
+	if not still_running:
+		_active_processes.erase(pid)
+	else:
+		_reap_late_exit(pid, tree)
+	# A quick child can exit between two frames with several pipe slices unread.
+	while true:
+		var before := stdout.size() + stderr.size()
+		truncated = _read_output(process.get("stdio"), stdout) or truncated
+		truncated = _read_output(process.get("stderr"), stderr) or truncated
+		if stdout.size() + stderr.size() == before:
+			break
+		await tree.process_frame
 	for key in ["stdio", "stderr"]:
 		var pipe = process.get(key)
 		if pipe is FileAccess:
 			pipe.close()
-	if not still_running:
-		_active_processes.erase(pid)
+	cancelled = generation != _generation or (request != null and request.expired())
 	var output_text := _decode_output(stdout)
 	if not stderr.is_empty():
 		if not output_text.is_empty():
 			output_text += "\n"
 		output_text += _decode_output(stderr)
 	return {
-		"success": not still_running,
-		"error": "Process did not exit after termination." if still_running else "",
+		"success": not still_running and kill_error == OK,
+		"error": tr("Process termination could not be confirmed.") if still_running or kill_error != OK else "",
 		"data": {
 			"pid": pid,
-			"exit_code": OS.get_process_exit_code(pid) if not still_running and not timed_out and not cancelled else -1,
+			"exit_code": exit_code if not timed_out and not cancelled else -1,
 			"timed_out": timed_out,
 			"cancelled": cancelled,
 			"termination_error": kill_error,
@@ -78,9 +117,12 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 
 func cancel_all() -> void:
 	_generation += 1
-	for pid in _active_processes:
-		if OS.is_process_running(pid):
-			OS.kill(pid)
+
+
+func _reap_late_exit(pid: int, tree: SceneTree) -> void:
+	while OS.is_process_running(pid):
+		await tree.process_frame
+	_active_processes.erase(pid)
 
 
 func _decode_output(data: PackedByteArray) -> String:

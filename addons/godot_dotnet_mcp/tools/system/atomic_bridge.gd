@@ -30,6 +30,11 @@ func get_tool_loader():
 	return _context_resolver.get_tool_loader(_runtime_context)
 
 
+func shutdown() -> void:
+	_execution_service.shutdown()
+	_runtime_context.clear()
+
+
 func get_gdscript_lsp_diagnostics_service():
 	return _context_resolver.get_gdscript_lsp_diagnostics_service(_runtime_context)
 
