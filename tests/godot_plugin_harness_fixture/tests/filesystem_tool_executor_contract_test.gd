@@ -9,12 +9,18 @@ class ConcurrentEditProbe:
 	extends FilesystemExecutorScript
 
 	var first_path := ""
+	var second_path := ""
+	var edit_second := false
+
+	func _store_append(_file: FileAccess, _content: String) -> bool:
+		return false
 
 	func _guard_protected_plugin_write(path: String) -> Dictionary:
 		if first_path.is_empty():
 			first_path = path
 		elif first_path != path:
-			var writer := FileAccess.open(first_path, FileAccess.WRITE)
+			second_path = path
+			var writer := FileAccess.open(path if edit_second else first_path, FileAccess.WRITE)
 			writer.store_buffer(PackedByteArray([65, 0, 66]))
 			writer.close()
 		return super._guard_protected_plugin_write(path)
@@ -301,6 +307,16 @@ func run_case(_tree: SceneTree) -> Dictionary:
 
 	var probe := ConcurrentEditProbe.new()
 	var append_path := TEMP_ROOT.path_join("unicode.txt")
+	var latin_path := TEMP_ROOT.path_join("legacy.txt")
+	var legacy := PackedByteArray([99, 97, 102, 233])
+	var legacy_file := FileAccess.open(latin_path, FileAccess.WRITE)
+	if legacy_file == null:
+		return _failure("Could not create the non-UTF-8 fixture.")
+	legacy_file.store_buffer(legacy)
+	legacy_file.close()
+	var rejected: Dictionary = executor.execute("file_write", {"action": "append", "path": latin_path, "content": "!"})
+	if rejected.get("success", true) or FileAccess.get_file_as_bytes(latin_path) != legacy:
+		return _failure("An invalid UTF-8 append must preserve the source bytes.")
 	for expected in [1, 2]:
 		var appended: Dictionary = executor.execute("file_write", {"action": "append", "path": append_path, "content": "猫"})
 		if appended.get("data", {}).get("size") != expected or FileAccess.get_file_as_string(append_path) != "猫".repeat(expected):
@@ -317,6 +333,24 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	})
 	if conflict.get("success", true) or probe.first_path.is_empty() or FileAccess.get_file_as_bytes(probe.first_path) != PackedByteArray([65, 0, 66]):
 		return _failure("A queued replacement must preserve a same-length concurrent binary edit.")
+	var reset := FileAccess.open(probe.first_path, FileAccess.WRITE)
+	if reset == null:
+		return _failure("Could not restore the queue fixture.")
+	reset.store_string("old")
+	reset.close()
+	var second := ConcurrentEditProbe.new()
+	second.edit_second = true
+	var later: Dictionary = second.execute("search", {
+		"action": "find_and_replace", "find": "old", "replace": "new",
+		"path": TEMP_ROOT, "filter": "*.queue", "recursive": false
+	})
+	if later.get("success", true) or second.second_path.is_empty() or FileAccess.get_file_as_string(second.first_path) != "old" or FileAccess.get_file_as_bytes(second.second_path) != PackedByteArray([65, 0, 66]):
+		return _failure("Batch preflight must catch a conflict in the second queued file.")
+	if later.get("data", {}).get("partial_write", true) or later.get("data", {}).get("modified_files") != []:
+		return _failure("Batch preflight must report that no writes were committed.")
+	var failed_store: Dictionary = ConcurrentEditProbe.new().execute("file_write", {"action": "append", "path": append_path, "content": "!"})
+	if failed_store.get("success", true) or FileAccess.get_file_as_string(append_path) != "猫猫":
+		return _failure("A failed store must not report success after flushing.")
 
 	return {
 		"name": "filesystem_tool_executor_contracts",

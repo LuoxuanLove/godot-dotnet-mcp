@@ -595,6 +595,10 @@ func _write_validated_text(path: String, content: String, validation: Dictionary
 	}, "File written")
 
 
+func _store_append(file: FileAccess, content: String) -> bool:
+	return file.store_string(content)
+
+
 func _append_file(path: String, content: String) -> Dictionary:
 	if path.is_empty():
 		return _error("Path is required")
@@ -619,16 +623,16 @@ func _append_file(path: String, content: String) -> Dictionary:
 	if file == null:
 		return _error(tr("Cannot append to file: %s") % path)
 	file.seek_end()
-	file.store_string(content)
+	var stored := _store_append(file, content)
 	file.flush()
 	var write_error := file.get_error()
 	file.close()
-	if write_error != OK:
+	if not stored or write_error != OK:
 		return _error(tr("Cannot append to file: %s") % path)
 	var fs = _get_filesystem()
 	if fs:
 		fs.scan()
-	return _success({"path": path, "size": int(text_path_result.character_count) + content.length()}, "File written")
+	return _success({"path": path, "size": int(text_path_result.character_count) + content.length()}, tr("File written"))
 
 
 func _delete_file(path: String) -> Dictionary:
