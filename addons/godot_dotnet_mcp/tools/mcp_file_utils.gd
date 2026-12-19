@@ -5,6 +5,7 @@ class_name MCPFileUtils
 const PROJECT_PATH_ERROR_CODE := "project_path_outside_project"
 const TEXT_FILE_ERROR_CODE := "project_text_file_required"
 const _TEXT_SAMPLE_BYTES := 8192
+const _TEXT_SCAN_CHUNK_BYTES := 65536
 const _BINARY_TEXT_WRITE_EXTENSIONS := {
 	".aseprite": true,
 	".bin": true,
@@ -83,7 +84,7 @@ func validate_project_path(path: String, allow_root: bool = true) -> Dictionary:
 	}
 
 
-func validate_text_file_path(path: String, allow_create: bool = false, context: String = "file") -> Dictionary:
+func validate_text_file_path(path: String, allow_create: bool = false, context: String = "file", for_update: bool = false, count_only: bool = false) -> Dictionary:
 	var validation := validate_project_path(path, false)
 	if not bool(validation.get("success", false)):
 		return validation
@@ -91,10 +92,10 @@ func validate_text_file_path(path: String, allow_create: bool = false, context: 
 	var ext_error := _validate_text_extension(normalized, context)
 	if not ext_error.is_empty():
 		return ext_error
-	if FileAccess.file_exists(normalized) and not _looks_like_text_file(normalized):
+	if not FileAccess.file_exists(normalized):
+		return validation if allow_create else _error("File not found: %s" % normalized)
+	if not _looks_like_text_file(normalized, allow_create or for_update, validation, for_update, count_only):
 		return _text_file_error("%s must be a text file; binary files are not safe for text operations." % context.capitalize(), normalized)
-	if not allow_create and not FileAccess.file_exists(normalized):
-		return _error("File not found: %s" % normalized)
 	return validation
 
 
@@ -161,18 +162,70 @@ func _validate_text_extension(path: String, context: String) -> Dictionary:
 	return {}
 
 
-func _looks_like_text_file(path: String) -> bool:
+func _looks_like_text_file(path: String, scan_all: bool, validation: Dictionary, keep_source: bool, count_only: bool) -> bool:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return false
-	var length := int(file.get_length())
-	var sample_size := min(length, _TEXT_SAMPLE_BYTES)
-	var sample := file.get_buffer(sample_size)
+	var valid := _scan_text(file, scan_all, validation, keep_source, count_only)
 	file.close()
-	for byte_value in sample:
-		if int(byte_value) == 0:
+	return valid
+
+
+func matches_text_handle(file: FileAccess, validation: Dictionary) -> bool:
+	var actual := {}
+	return _scan_text(file, true, actual, false, false) and actual.source_digest == validation.source_digest
+
+
+func _scan_text(file: FileAccess, scan_all: bool, validation: Dictionary, keep_source: bool, count_only: bool) -> bool:
+	var length := int(file.get_length())
+	var remaining := length if scan_all else mini(length, _TEXT_SAMPLE_BYTES)
+	var digest := HashingContext.new()
+	var source := PackedByteArray()
+	var characters := 0
+	if scan_all and digest.start(HashingContext.HASH_SHA256) != OK:
+		return false
+	while remaining > 0:
+		var count := mini(remaining, _TEXT_SCAN_CHUNK_BYTES)
+		var chunk := file.get_buffer(count)
+		if chunk.size() != count or chunk.has(0) or (scan_all and digest.update(chunk) != OK):
 			return false
-	return true
+		if keep_source:
+			source.append_array(chunk)
+			if count_only:
+				# Keep a potentially split UTF-8 codepoint for the next chunk.
+				var cut := source.size()
+				if remaining > count:
+					cut -= 1
+					while cut > 0 and cut > source.size() - 4 and (source[cut] & 0xc0) == 0x80:
+						cut -= 1
+				var block := source.slice(0, cut)
+				var decoded := block.get_string_from_utf8()
+				if decoded.to_utf8_buffer() != block:
+					return false
+				characters += decoded.length()
+				source = source.slice(cut)
+		remaining -= count
+	var unchanged := file.get_length() == length
+	if scan_all:
+		validation["source_digest"] = digest.finish().hex_encode()
+	if count_only:
+		validation["character_count"] = characters
+	elif keep_source:
+		validation["source_text"] = source.get_string_from_utf8()
+		if validation.source_text.to_utf8_buffer() != source:
+			return false
+	return unchanged
+
+
+func matches_text_snapshot(path: String, validation: Dictionary) -> bool:
+	var checked := validate_project_path(path, false)
+	if not checked.get("success", false):
+		return false
+	path = str(checked.path)
+	if not validation.has("source_digest"):
+		return not FileAccess.file_exists(path)
+	var digest := FileAccess.get_sha256(path)
+	return not digest.is_empty() and digest == validation.source_digest
 
 
 func _has_non_res_scheme(path: String) -> bool:
