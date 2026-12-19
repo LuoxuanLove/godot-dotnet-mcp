@@ -109,6 +109,8 @@ func start(settings: Dictionary, reason: String = "manual") -> bool:
 
 
 func _reinitialize_runtime_settings(runtime_settings: Dictionary, reason: String, track_operation: bool, operation: Dictionary = {}) -> bool:
+	if runtime_settings.get("transport_mode", "http") == "http" and is_stdio_running():
+		_stdio_server.stop()
 	if track_operation and operation.is_empty():
 		operation = PluginSelfDiagnosticStore.begin_operation("server_reinitialize", reason, {"reason": reason})
 	var operation_id := str(operation.get("operation_id", ""))
@@ -339,6 +341,8 @@ func set_disabled_tools(disabled_tools: Array) -> void:
 		_pending_runtime_settings["disabled_tools"] = _pending_disabled_tools.duplicate()
 	if _has_server_method("set_disabled_tools"):
 		_server.set_disabled_tools(disabled_tools)
+	if is_instance_valid(_stdio_server) and _stdio_server.has_method("set_disabled_tools"):
+		_stdio_server.set_disabled_tools(disabled_tools)
 
 
 func _has_server_method(method_name: String) -> bool:

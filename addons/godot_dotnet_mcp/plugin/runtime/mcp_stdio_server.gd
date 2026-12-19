@@ -16,6 +16,7 @@ signal request_received(method: String, params: Dictionary)
 var _enabled: bool = false
 var _buffer: PackedByteArray = PackedByteArray()
 var _tool_loader        # injected by server_runtime_controller, shared with HTTP server
+var _loader_provider := Callable()
 var _debug_mode: bool = false
 var _disabled_tools: Dictionary = {}
 var _service_bundle = MCPStdioServiceBundleScript.new()
@@ -57,15 +58,21 @@ func dispose() -> void:
 	_enabled = false
 	_buffer = PackedByteArray()
 	_tool_loader = null
+	_loader_provider = Callable()
 	_disabled_tools.clear()
 	_last_written_response = {}
 	_last_written_frame = ""
 
 
 func initialize(tool_loader, debug_mode: bool = false) -> void:
+	_loader_provider = Callable()
 	_tool_loader = tool_loader
 	_debug_mode = debug_mode
 	_configure_service_bundle()
+
+
+func set_loader_provider(provider: Callable) -> void:
+	_loader_provider = provider
 
 
 func start() -> void:
@@ -114,7 +121,15 @@ func get_gdscript_lsp_diagnostics_service():
 
 
 func _process(_delta: float) -> void:
-	if _enabled and not _processing_stdin:
+	if not _enabled:
+		return
+	if _loader_provider.is_valid():
+		_tool_loader = _loader_provider.call()
+	if _tool_loader != null and _tool_loader.has_method("tick_transport"):
+		_tool_loader.tick_transport(_delta)
+	elif _tool_loader != null and _tool_loader.has_method("tick"):
+		_tool_loader.tick(_delta)
+	if not _processing_stdin:
 		_processing_stdin = true
 		var generation := _transport_generation
 		var frames_processed := 0
@@ -143,10 +158,6 @@ func _process(_delta: float) -> void:
 			if not read_any:
 				break
 		_processing_stdin = false
-
-	if _tool_loader != null and _tool_loader.has_method("tick"):
-		_tool_loader.tick(_delta)
-
 
 func _try_parse_frame(generation: int) -> bool:
 	if _stdio_framing_mode == STDIO_FRAMING_LEGACY_CONTENT_LENGTH:
@@ -302,6 +313,8 @@ func _reject_stdio_frame(message: String, error_type: String = "stdio_bad_framin
 
 
 func _handle_request(body: String, generation: int = -1) -> void:
+	if _loader_provider.is_valid():
+		_tool_loader = _loader_provider.call()
 	var should_guard_generation := generation >= 0
 	if generation < 0:
 		generation = _transport_generation

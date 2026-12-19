@@ -22,6 +22,7 @@ const ProcessRunner = preload("res://addons/godot_dotnet_mcp/plugin/runtime/asyn
 const RETIRED_TOOL_CALL_TASK_TTL_MS := 300000
 const ENV_TOOL_CALL_TIMEOUT_MS := "GODOT_DOTNET_MCP_TOOL_CALL_TIMEOUT_MS"
 const ENV_EDITOR_AUTOMATION_STALE_TIMEOUT_MS := "GODOT_DOTNET_MCP_EDITOR_AUTOMATION_STALE_TIMEOUT_MS"
+const EDITOR_GUARD := &"_godot_dotnet_mcp_editor_automation"
 
 
 class ToolCallTask:
@@ -34,6 +35,9 @@ class ToolCallTask:
 	var _owner_id := 0
 	var _task_id := 0
 	var completed := false
+	var finished_msec := 0
+	var deadline := 0
+	var editor_guard: Dictionary = {}
 	var result = null
 
 	func start(owner, task_id: int, loader, category: String, tool_name: String, arguments: Dictionary) -> void:
@@ -50,6 +54,10 @@ class ToolCallTask:
 		var category := _category
 		var tool_name := _tool_name
 		var arguments := _arguments.duplicate(true)
+		if deadline > 0 and Time.get_ticks_msec() >= deadline:
+			completed = true
+			_notify_owner()
+			return
 		if loader == null:
 			result = {"success": false, "error": "Tool loader is unavailable"}
 			completed = true
@@ -60,6 +68,11 @@ class ToolCallTask:
 		_notify_owner()
 
 	func _notify_owner() -> void:
+		finished_msec = Time.get_ticks_msec()
+		if not editor_guard.is_empty():
+			var shared = editor_guard.loader.get_ref()
+			if shared != null and shared.has_meta(EDITOR_GUARD) and is_same(shared.get_meta(EDITOR_GUARD), editor_guard):
+				shared.remove_meta(EDITOR_GUARD)
 		var owner = instance_from_id(_owner_id) if _owner_id != 0 else null
 		_owner_id = 0
 		release_payload()
@@ -89,6 +102,8 @@ var _ensure_initialized := Callable()
 var _active_editor_automation_tool := ""
 var _active_editor_automation_started_msec := 0
 var _active_editor_automation_token := 0
+var _editor_task_id := 0
+var _shared_automation_owner = null
 var _editor_automation_generation := 0
 var _tool_call_timeout_ms := DEFAULT_TOOL_CALL_TIMEOUT_MS
 var _editor_automation_stale_timeout_ms := DEFAULT_EDITOR_AUTOMATION_STALE_TIMEOUT_MS
@@ -103,6 +118,7 @@ func configure(context = null) -> void:
 		dispose()
 		return
 	_get_tool_loader = context.get_tool_loader
+	_shared_automation_owner = context.tool_activity_registry
 	_is_tool_enabled = context.is_tool_enabled
 	_is_tool_exposed = context.is_tool_exposed
 	_log = context.log
@@ -113,6 +129,7 @@ func configure(context = null) -> void:
 
 
 func dispose() -> void:
+	_shared_automation_owner = null
 	_get_tool_loader = Callable()
 	_is_tool_enabled = Callable()
 	_is_tool_exposed = Callable()
@@ -122,11 +139,10 @@ func dispose() -> void:
 	_active_editor_automation_tool = ""
 	_active_editor_automation_started_msec = 0
 	_active_editor_automation_token = 0
-	_editor_automation_generation = 0
+	_editor_task_id = 0
 	_tool_call_timeout_ms = DEFAULT_TOOL_CALL_TIMEOUT_MS
 	_editor_automation_stale_timeout_ms = DEFAULT_EDITOR_AUTOMATION_STALE_TIMEOUT_MS
 	_release_tool_call_tasks()
-	_tool_call_task_sequence = 0
 
 
 func build_tools_list_result() -> Dictionary:
@@ -195,7 +211,7 @@ func build_tool_call_result_async(params: Dictionary) -> Dictionary:
 	var actual_tool_name = str(resolved.get("tool", ""))
 	_log_message("Category: %s, Tool: %s" % [category, actual_tool_name], "debug")
 
-	var automation_guard := _begin_editor_automation_call(tool_name)
+	var automation_guard := _begin_editor_automation_call(tool_name, _shared_automation_owner if _shared_automation_owner != null else loader)
 	if not bool(automation_guard.get("success", false)):
 		return _create_tool_result_payload(automation_guard, include_structured_content)
 
@@ -210,7 +226,8 @@ func build_tool_call_result_async(params: Dictionary) -> Dictionary:
 	var raw_result = await _execute_tool_with_timeout_async(loader, category, actual_tool_name, arguments, tool_name, automation_guard)
 	if process_tool:
 		arguments.erase("_process_scope")
-	_end_editor_automation_call(automation_guard)
+	if _editor_task_id == 0:
+		_end_editor_automation_call(automation_guard)
 	var result: Dictionary = _normalize_tool_result(raw_result)
 	if not result.get("success", false):
 		var logged_arguments: Dictionary = arguments.duplicate(true)
@@ -234,7 +251,7 @@ func build_tool_call_result_async(params: Dictionary) -> Dictionary:
 
 
 func _execute_tool_with_timeout_async(loader, category: String, actual_tool_name: String, arguments: Dictionary, public_tool_name: String, automation_guard: Dictionary):
-	if _tool_call_timeout_ms <= 0 or _is_editor_automation_guard_acquired(automation_guard):
+	if _tool_call_timeout_ms <= 0:
 		return await loader.execute_tool_async(category, actual_tool_name, arguments)
 	var tree = Engine.get_main_loop()
 	if not (tree is SceneTree):
@@ -243,40 +260,58 @@ func _execute_tool_with_timeout_async(loader, category: String, actual_tool_name
 	var task := ToolCallTask.new()
 	_tool_call_task_sequence += 1
 	var task_id := _tool_call_task_sequence
+	if _is_editor_automation_guard_acquired(automation_guard):
+		_editor_task_id = task_id
+		task.editor_guard = automation_guard
 	_active_tool_call_tasks[task_id] = task
+	var timeout_ms := _tool_call_timeout_ms
+	var deadline := Time.get_ticks_msec() + timeout_ms
+	task.deadline = deadline
+	if task_id == _editor_task_id:
+		var timer = tree.create_timer(_editor_automation_stale_timeout_ms / 1000.0, true, false, true)
+		timer.timeout.connect(_warn_if_editor_running.bind(task_id, public_tool_name), CONNECT_ONE_SHOT)
 	task.start(self, task_id, loader, category, actual_tool_name, arguments)
-	var started_msec := Time.get_ticks_msec()
-	while not task.completed:
-		if Time.get_ticks_msec() - started_msec >= _tool_call_timeout_ms:
-			_release_tool_call_task(task_id)
+	while true:
+		if task.completed and task.finished_msec < deadline:
+			return task.result
+		if Time.get_ticks_msec() >= deadline:
+			# Retain the single serialized editor task independently of the
+			# bounded retired queue so eviction cannot lose its completion.
+			if not task.completed and task_id != _editor_task_id:
+				_release_tool_call_task(task_id)
 			return {
 				"success": false,
-				"error": "Tool '%s' timed out after %dms" % [public_tool_name, _tool_call_timeout_ms],
+				"error": tr("Tool '%s' timed out after %dms") % [public_tool_name, timeout_ms],
 				"data": {
 					"error_type": "tool_call_timeout",
 					"tool_name": public_tool_name,
-					"timeout_ms": _tool_call_timeout_ms
+					"timeout_ms": timeout_ms
 				}
 			}
 		await (tree as SceneTree).process_frame
-	_active_tool_call_tasks.erase(task_id)
-	_retired_tool_call_tasks.erase(task_id)
-	return task.result
 
 
-func _begin_editor_automation_call(tool_name: String) -> Dictionary:
+func _warn_if_editor_running(task_id: int, tool_name: String) -> void:
+	if _editor_task_id == task_id:
+		MCPDebugBuffer.record("warning", "server", "Editor automation is still running: %s" % tool_name, tool_name)
+
+
+func _begin_editor_automation_call(tool_name: String, loader = null) -> Dictionary:
 	if not SERIAL_EDITOR_AUTOMATION_TOOLS.has(tool_name):
 		return {"success": true, "acquired": false}
 
-	_clear_stale_editor_automation_if_needed()
-	if not _active_editor_automation_tool.is_empty():
-		var elapsed_ms := Time.get_ticks_msec() - _active_editor_automation_started_msec
+	if loader == null:
+		loader = _shared_automation_owner if _shared_automation_owner != null else _get_loader()
+	var shared: Dictionary = loader.get_meta(EDITOR_GUARD, {}) if loader != null else {}
+	if not shared.is_empty() or not _active_editor_automation_tool.is_empty():
+		var active_tool := str(shared.get("tool", _active_editor_automation_tool))
+		var elapsed_ms := Time.get_ticks_msec() - int(shared.get("started", _active_editor_automation_started_msec))
 		return {
 			"success": false,
-			"error": "Editor automation is already processing %s; retry after it completes." % _active_editor_automation_tool,
+			"error": tr("Editor automation is already processing %s; retry after it completes.") % active_tool,
 			"data": {
 				"error_type": "editor_automation_busy",
-				"active_tool": _active_editor_automation_tool,
+				"active_tool": active_tool,
 				"requested_tool": tool_name,
 				"elapsed_ms": elapsed_ms,
 				"retry_after_ms": 250,
@@ -292,13 +327,17 @@ func _begin_editor_automation_call(tool_name: String) -> Dictionary:
 	_active_editor_automation_tool = tool_name
 	_active_editor_automation_started_msec = Time.get_ticks_msec()
 	_active_editor_automation_token = _editor_automation_generation
-	call_deferred("_watch_editor_automation_guard", _active_editor_automation_token, tool_name)
-	return {
+	var guard := {
 		"success": true,
 		"acquired": true,
+		"started": _active_editor_automation_started_msec,
+		"loader": weakref(loader),
 		"tool": tool_name,
 		"token": _active_editor_automation_token
 	}
+	if loader != null:
+		loader.set_meta(EDITOR_GUARD, guard)
+	return guard
 
 
 func _end_editor_automation_call(guard: Dictionary) -> void:
@@ -307,46 +346,12 @@ func _end_editor_automation_call(guard: Dictionary) -> void:
 	var token := int(guard.get("token", 0))
 	if token != _active_editor_automation_token:
 		return
+	var loader = guard.loader.get_ref()
+	if loader != null and is_same(loader.get_meta(EDITOR_GUARD, {}), guard):
+		loader.remove_meta(EDITOR_GUARD)
 	_clear_editor_automation_guard()
 
 
-func _watch_editor_automation_guard(token: int, tool_name: String) -> void:
-	var tree = Engine.get_main_loop()
-	if not (tree is SceneTree):
-		return
-	var started_msec := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - started_msec < _editor_automation_stale_timeout_ms:
-		if token != _active_editor_automation_token:
-			return
-		if _active_editor_automation_tool != tool_name:
-			return
-		await (tree as SceneTree).process_frame
-	if token != _active_editor_automation_token:
-		return
-	if _active_editor_automation_tool != tool_name:
-		return
-	MCPDebugBuffer.record(
-		"warning",
-		"server",
-		"Cleared stale editor automation guard for %s after watchdog timeout %dms" % [tool_name, _editor_automation_stale_timeout_ms],
-		tool_name
-	)
-	_clear_editor_automation_guard()
-
-
-func _clear_stale_editor_automation_if_needed() -> void:
-	if _active_editor_automation_tool.is_empty():
-		return
-	var elapsed_ms := Time.get_ticks_msec() - _active_editor_automation_started_msec
-	if elapsed_ms < _editor_automation_stale_timeout_ms:
-		return
-	MCPDebugBuffer.record(
-		"warning",
-		"server",
-		"Cleared stale editor automation guard for %s after %dms" % [_active_editor_automation_tool, elapsed_ms],
-		_active_editor_automation_tool
-	)
-	_clear_editor_automation_guard()
 
 
 func _clear_editor_automation_guard() -> void:
@@ -578,6 +583,9 @@ func _release_tool_call_tasks() -> void:
 
 
 func _complete_tool_call_task(task_id: int) -> void:
+	if task_id == _editor_task_id:
+		_editor_task_id = 0
+		_clear_editor_automation_guard()
 	_active_tool_call_tasks.erase(task_id)
 	_retired_tool_call_tasks.erase(task_id)
 	_retired_tool_call_task_ticks.erase(task_id)
