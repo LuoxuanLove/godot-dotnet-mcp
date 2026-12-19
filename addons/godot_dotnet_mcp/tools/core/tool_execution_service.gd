@@ -20,9 +20,12 @@ func execute_tool(category: String, tool_name: String, args: Dictionary, context
 
 
 func execute_tool_async(category: String, tool_name: String, args: Dictionary, context: Dictionary) -> Dictionary:
-	var scope = args.get("_process_scope")
-	var clean_args := args.duplicate()
-	clean_args.erase("_process_scope")
+	var scope = null
+	var clean_args := args
+	if (category == "system" and tool_name == "runtime_diagnose") or (category == "debug" and tool_name == "dotnet"):
+		scope = args.get("_process_scope")
+		clean_args = args.duplicate()
+		clean_args.erase("_process_scope")
 	var prepared := _prepare_execution(category, tool_name, clean_args, context)
 	if not bool(prepared.get("success", false)):
 		return prepared
@@ -34,7 +37,8 @@ func execute_tool_async(category: String, tool_name: String, args: Dictionary, c
 		if scope is RefCounted:
 			execution_args["_process_scope"] = scope
 		result = await executor.execute_async(tool_name, execution_args)
-		execution_args.erase("_process_scope")
+		if scope is RefCounted:
+			execution_args.erase("_process_scope")
 	else:
 		result = executor.execute(tool_name, execution_args)
 	return _finish_execution(category, tool_name, execution_args, prepared, result)

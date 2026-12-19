@@ -42,6 +42,9 @@ func _init() -> void:
 
 
 func dispose() -> void:
+	for impl in _impls:
+		if impl.has_method("cancel_owned_marker_run"):
+			impl.cancel_owned_marker_run()
 	if _bridge != null:
 		_bridge.shutdown()
 	_impls.clear()

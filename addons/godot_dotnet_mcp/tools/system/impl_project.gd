@@ -41,6 +41,7 @@ const _RUN_LOG_MARKER_MAX_LOG_TAIL := 500
 const _RUN_LOG_MARKER_MAX_COUNT := 32
 const _RUN_LOG_MARKER_MAX_LENGTH := 256
 var _project_lifecycle_timeout_token := 0
+var _marker_stop_token := -1
 
 const HANDLED_TOOLS := [
 	"project_state", "editor_state", "project_configure",
@@ -1935,11 +1936,14 @@ func _execute_project_lifecycle_with_log_markers(args: Dictionary) -> Dictionary
 			"project_lifecycle failed: %s" % str(run_result.get("error", "unknown")))
 		return bridge.error("Failed to start project: %s" % str(run_result.get("error", "unknown")), _build_project_lifecycle_failure_context(custom_scene, run_result))
 	_project_lifecycle_timeout_token += 1
+	var token := _project_lifecycle_timeout_token
+	_marker_stop_token = token if auto_stop else -1
 	var validation: Dictionary = await _wait_for_runtime_log_marker(success_markers, failure_markers, baseline, timeout_ms, poll_interval_ms, log_tail)
-	if _is_closed():
+	if _is_closed() or token != _project_lifecycle_timeout_token:
 		return {"success": false, "error": tr("Project lifecycle session closed.")}
 	var stop_result: Dictionary = {}
 	if auto_stop:
+		_marker_stop_token = -1
 		stop_result = _stop_project_after_marker_validation(custom_scene if not custom_scene.is_empty() else "main", str(validation.get("status", "unknown")))
 	var result_data := {
 		"started": true,
@@ -2146,6 +2150,14 @@ func _append_runtime_log_text(value, parts: Array[String]) -> void:
 			_append_runtime_log_text(item, parts)
 	else:
 		parts.append(str(value))
+
+
+func cancel_owned_marker_run() -> void:
+	if _marker_stop_token != _project_lifecycle_timeout_token or _is_closed():
+		return
+	_marker_stop_token = -1
+	_project_lifecycle_timeout_token += 1
+	_stop_project_after_marker_validation("active", "cancelled")
 
 
 func _stop_project_after_marker_validation(scene_label: String, validation_status: String) -> Dictionary:

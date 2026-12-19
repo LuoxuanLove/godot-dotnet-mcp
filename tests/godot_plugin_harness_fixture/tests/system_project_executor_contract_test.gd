@@ -833,6 +833,17 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("project_lifecycle(action=start) no_focus rejection should report can_run_without_focus=false.")
 
 	var marker_success_executor = SystemProjectExecutorScript.new()
+	var owned = SystemProjectExecutorScript.new()
+	var owned_bridge := FakeBridge.new(FakeToolLoader.new())
+	owned.bridge = owned_bridge
+	owned.configure_runtime({})
+	owned.call_deferred("cancel_owned_marker_run")
+	var cancelled: Dictionary = await owned.execute_async("project_lifecycle", {
+		"action": "start", "auto_stop": true, "success_markers": ["not yet ready"],
+		"timeout_ms": 80, "poll_interval_ms": 10
+	})
+	if cancelled.success or owned_bridge.scene_run_actions != ["play_main", "stop"]:
+		return _failure("Disposing an owned marker run must stop it exactly once before bridge shutdown.")
 	var marker_success_bridge = FakeBridge.new(FakeToolLoader.new())
 	marker_success_bridge.runtime_events_after_start = [{"event_id": 1, "kind": "runtime_log", "payload": {"message": "BOOT READY", "level": "info"}}]
 	marker_success_executor.bridge = marker_success_bridge

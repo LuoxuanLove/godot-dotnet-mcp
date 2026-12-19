@@ -227,13 +227,13 @@ func handle_editor_lifecycle_request(action: String, args: Dictionary) -> Dictio
 		return _build_service_bundle_unavailable_error()
 	return _service_bundle.get_editor_lifecycle_endpoint().handle_request(action, args)
 
-func handle_jsonrpc_request_async(body: String) -> Dictionary:
+func handle_jsonrpc_request_async(body: String, session_id: String = "") -> Dictionary:
 	if not _ensure_service_bundle():
 		return _build_json_rpc_service_unavailable_response(body)
 	if _jsonrpc_body_requires_tool_runtime(body):
 		if not _ensure_runtime_ready_for_requests():
 			return _build_json_rpc_service_unavailable_response(body)
-	return await _service_bundle.get_json_rpc_request_service().handle_request_async(body)
+	return await _service_bundle.get_json_rpc_request_service().handle_request_async(body, session_id)
 func get_tool_loader_status() -> Dictionary: return peek_tool_loader_status()
 func peek_tool_loader_status() -> Dictionary: return {} if _service_bundle == null else _service_bundle.get_tool_loader_supervisor().get_status()
 func peek_light_tool_loader_status() -> Dictionary: return {} if _service_bundle == null else _service_bundle.get_tool_loader_supervisor().get_light_status()

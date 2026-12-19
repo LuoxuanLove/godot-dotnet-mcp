@@ -199,8 +199,8 @@ func build_tool_call_result_async(params: Dictionary) -> Dictionary:
 	if not bool(automation_guard.get("success", false)):
 		return _create_tool_result_payload(automation_guard, include_structured_content)
 
-	arguments.erase("_process_scope")
-	if tool_name in ["system_runtime_diagnose", "debug_dotnet"]:
+	var process_tool := tool_name in ["system_runtime_diagnose", "debug_dotnet"]
+	if process_tool:
 		var scope = params.get("_process_scope")
 		if not (scope is ProcessRunner.Request):
 			scope = ProcessRunner.Request.new()
@@ -208,7 +208,8 @@ func build_tool_call_result_async(params: Dictionary) -> Dictionary:
 			scope.deadline = Time.get_ticks_msec() + _tool_call_timeout_ms
 		arguments["_process_scope"] = scope
 	var raw_result = await _execute_tool_with_timeout_async(loader, category, actual_tool_name, arguments, tool_name, automation_guard)
-	arguments.erase("_process_scope")
+	if process_tool:
+		arguments.erase("_process_scope")
 	_end_editor_automation_call(automation_guard)
 	var result: Dictionary = _normalize_tool_result(raw_result)
 	if not result.get("success", false):

@@ -40,7 +40,7 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 		return {"success": false, "error": tr("Failed to start process."), "data": {"pid": pid}}
 	var generation := _generation
 	var image := executable.get_file().to_lower()
-	var terminate_tree := OS.get_name() == "Windows" and image in ["cmd.exe", "dotnet", "dotnet.exe"]
+	var terminate_tree := OS.get_name() != "Windows" or image in ["cmd.exe", "dotnet", "dotnet.exe"]
 	var job := {"tree": terminate_tree, "stopping": false, "terminator": -1, "error": OK}
 	_active_processes[pid] = job
 	if on_started.is_valid():
@@ -69,9 +69,10 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 			await tree.process_frame
 		if job.tree and (terminator <= 0 or OS.get_process_exit_code(terminator) != 0):
 			job.error = FAILED
-		if OS.is_process_running(pid) and job.tree:
-			OS.kill(pid)
-			job.error = FAILED
+		if OS.is_process_running(pid) and job.tree and OS.get_name() == "Windows":
+			var fallback_error := OS.kill(pid)
+			if job.error == OK:
+				job.error = fallback_error
 		var exit_deadline := Time.get_ticks_msec() + EXIT_CONFIRMATION_MSEC
 		while OS.is_process_running(pid) and Time.get_ticks_msec() < exit_deadline:
 			await tree.process_frame
@@ -129,6 +130,17 @@ func _begin_stop(pid: int, job: Dictionary) -> void:
 	if job.stopping:
 		return
 	job.stopping = true
+	if OS.get_name() != "Windows":
+		# Godot starts execute_with_pipe children in their own Unix session.
+		# Signal that group asynchronously. OS.kill waits for the PID on Unix.
+		var signal_args := PackedStringArray(["-KILL"])
+		if OS.get_name() != "macOS":
+			signal_args.append("--")
+		signal_args.append("-%d" % pid)
+		job.terminator = OS.create_process("/bin/kill", signal_args)
+		if job.terminator <= 0:
+			job.error = FAILED
+		return
 	if job.tree:
 		var system_dir := OS.get_environment("SystemRoot").path_join("System32")
 		job.terminator = OS.create_process(system_dir.path_join("taskkill.exe"), PackedStringArray(["/PID", str(pid), "/T", "/F"]))

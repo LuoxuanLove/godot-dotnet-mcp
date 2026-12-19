@@ -11,10 +11,12 @@ class FakeCallbacks:
 	extends RefCounted
 
 	var last_mcp_body := ""
+	var last_session_id := ""
 	var last_lifecycle_action := ""
 	var last_lifecycle_args: Dictionary = {}
 
-	func handle_mcp_request_async(body: String) -> Dictionary:
+	func handle_mcp_request_async(body: String, session_id: String = "") -> Dictionary:
+		last_session_id = session_id
 		last_mcp_body = body
 		var parsed = JSON.parse_string(body)
 		if parsed is Dictionary and str((parsed as Dictionary).get("method", "")) == "initialize":
@@ -169,6 +171,12 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	if sse_session_id.is_empty():
 		return _failure("HTTP request router should issue a session id for successful initialize before GET /mcp SSE.")
 	var first_session_parts := sse_session_id.split("-")
+	await router.route_request_async("POST", "/mcp", JSON.stringify({"jsonrpc": "2.0", "id": 7, "method": "ping"}), {
+		"host": "localhost:3000", "accept": "application/json, text/event-stream", "content-type": "application/json",
+		"mcp-protocol-version": ProtocolFactsScript.get_protocol_version(), "mcp-session-id": sse_session_id
+	})
+	if callbacks.last_session_id != sse_session_id:
+		return _failure("The HTTP request service must receive the validated session ID.")
 	if first_session_parts.size() < 6:
 		return _failure("HTTP request router should issue session ids with a prefix, semver fields, timestamp, and random entropy fields.")
 	var first_session_entropy := str(first_session_parts[first_session_parts.size() - 2])
