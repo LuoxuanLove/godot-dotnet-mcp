@@ -78,6 +78,12 @@ func _add_property_track(animation: Animation, node_path: String) -> Dictionary:
 	if node_path.is_empty():
 		return _error("Node path is required")
 
+	var parts := node_path.split(":", true)
+	if parts.size() < 2:
+		return _error(tr("Property tracks require a path such as Sprite2D:position."))
+	for index in range(1, parts.size()):
+		if parts[index].strip_edges().is_empty():
+			return _error(tr("Property tracks require a path such as Sprite2D:position."))
 	var track_index := animation.add_track(Animation.TYPE_VALUE)
 	animation.track_set_path(track_index, NodePath(node_path))
 	animation.value_track_set_update_mode(track_index, Animation.UPDATE_CONTINUOUS)
@@ -119,8 +125,10 @@ func _add_key(player: AnimationPlayer, animation: Animation, args: Dictionary) -
 	var time := float(args.get("time", 0.0))
 	var key_value = args.get("value", null)
 	if animation.track_get_type(track_index) == Animation.TYPE_METHOD:
-		var method_name := str(args.get("method", ""))
-		if not method_name.is_empty():
+		var method_name = args.get("method", "")
+		if not (method_name is String or method_name is StringName):
+			return _error(tr("Method keys require a method name and an argument array."))
+		if not str(method_name).is_empty():
 			key_value = {
 				"method": method_name,
 				"args": args.get("args", [])
@@ -130,7 +138,15 @@ func _add_key(player: AnimationPlayer, animation: Animation, args: Dictionary) -
 		return _error("Key value is required")
 
 	var normalized_value = _normalize_key_value(player, animation, track_index, key_value)
+	if animation.track_get_type(track_index) == Animation.TYPE_METHOD:
+		if not normalized_value is Dictionary or not normalized_value.get("args") is Array:
+			return _error(tr("Method keys require a method name and an argument array."))
+		var method = normalized_value.get("method")
+		if not (method is String or method is StringName) or str(method).strip_edges().is_empty():
+			return _error(tr("Method keys require a method name and an argument array."))
 	var key_index := animation.track_insert_key(track_index, time, normalized_value)
+	if key_index < 0:
+		return _error(tr("Failed to insert animation key."))
 	return _success({
 		"track": track_index,
 		"key": key_index,

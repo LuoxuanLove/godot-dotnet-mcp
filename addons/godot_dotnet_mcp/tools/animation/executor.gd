@@ -195,6 +195,16 @@ EXAMPLES:
 						"type": "integer",
 						"description": "Track index"
 					},
+					"key": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Zero-based keyframe index for remove_key"
+					},
+					"args": {
+						"type": "array",
+						"items": {},
+						"description": "Arguments passed to a method track key"
+					},
 					"time": {
 						"type": "number",
 						"description": "Keyframe time"
