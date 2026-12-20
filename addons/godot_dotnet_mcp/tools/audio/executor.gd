@@ -44,7 +44,7 @@ EXAMPLES:
 					"bus": {
 						"type": ["string", "integer"],
 						"minimum": 0,
-						"description": "Bus name or zero-based index. Use a name when adding a bus."
+						"description": "Bus name or zero-based index. The add action accepts a name and defaults to NewBus."
 					},
 					"volume_db": {
 						"type": "number",

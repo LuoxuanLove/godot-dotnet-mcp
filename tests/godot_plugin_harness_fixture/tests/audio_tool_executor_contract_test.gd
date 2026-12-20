@@ -60,6 +60,12 @@ func run_case(tree: SceneTree) -> Dictionary:
 		if rejected.get("success", true):
 			return _failure("Out-of-range or fractional indices must be rejected.")
 	var before := AudioServer.bus_count
+	if AudioServer.get_bus_index("NewBus") == -1:
+		var default_add: Dictionary = executor.execute("bus", {"action": "add"})
+		var created := AudioServer.get_bus_index("NewBus")
+		if not default_add.get("success", false) or created <= 0:
+			return _failure("Adding a bus without a name must preserve the NewBus default.")
+		AudioServer.remove_bus(created)
 	var invalid_add: Dictionary = executor.execute("bus", {"action": "add", "bus": 0})
 	if invalid_add.get("success", true) or AudioServer.bus_count != before:
 		return _failure("Creating a bus requires a name.")

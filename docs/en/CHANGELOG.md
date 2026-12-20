@@ -24,7 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Audio bus operations accept zero-based integer indices or names and reject out-of-range indices. Creating a bus requires a name.
+- Audio bus operations accept names or zero-based indices within range. When adding a bus, omitting its name defaults to `NewBus`.
 
 - Process diagnostics stop reading inherited pipes after eight frames or 250 ms following child exit and flag incomplete output.
 
