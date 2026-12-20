@@ -1,0 +1,21 @@
+addons/godot_dotnet_mcp/plugin/runtime/async_process_runner.gd
+  s_8f17038b33b01e::t_444246b742ea71 112-113
+tests/godot_plugin_harness_fixture/tests/debug_tool_executor_contract_test.gd
+  s_8f17038b33b01e::t_444246b742ea71 158-161,164-165,243-247
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d0d357e50b7e9f88234ddcc5b273cd94b49859a0",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
