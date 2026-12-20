@@ -155,8 +155,14 @@ class InheritedPipeProbe:
 	var cancel_request: AsyncProcessRunner.Request
 	var expire_after_slice := false
 	var continuous := false
+	var closed_before_drain := false
+
+	func _pipe_finished(pipe) -> bool:
+		return closed_before_drain or super._pipe_finished(pipe)
 
 	func _drain_ticks() -> int:
+		if closed_before_drain:
+			return 0x7fffffffffff
 		if expire_after_slice:
 			return FINAL_DRAIN_MSEC if reads >= 2 else 0
 		# Isolate the frame limit from scheduling pauses in the test runner.
@@ -234,6 +240,11 @@ func _assert_process_waits_yield(tree: SceneTree) -> String:
 	var expired: Dictionary = await expiring.run_async(executable, child_args, 10000)
 	if expiring.reads != 2 or not expired.data.output_truncated or expired.data.timed_out:
 		return "A full slice at the drain deadline must report incomplete output."
+	var closed := InheritedPipeProbe.new()
+	closed.closed_before_drain = true
+	var complete: Dictionary = await closed.run_async(OS.get_executable_path(), arguments, 10000)
+	if closed.reads != 0 or complete.data.output_truncated or complete.data.timed_out:
+		return "Confirmed EOF before the first drain slice must preserve complete output."
 	var prefix := "diagnostic".to_utf8_buffer()
 	prefix.append_array(PackedByteArray([0xe7, 0x8c]))
 	if runner._decode_output(prefix, true) != "diagnostic":

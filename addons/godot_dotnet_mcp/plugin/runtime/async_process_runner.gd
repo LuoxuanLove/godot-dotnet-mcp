@@ -109,7 +109,8 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 			truncated = true
 			break
 		if _drain_ticks() >= drain_deadline:
-			truncated = truncated or frame == 0 or pending_output
+			var closed := _pipe_finished(process.get("stdio")) and _pipe_finished(process.get("stderr"))
+			truncated = truncated or (not closed and (frame == 0 or pending_output))
 			break
 		var before_stdout := stdout.size()
 		var before_stderr := stderr.size()
