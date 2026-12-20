@@ -60,6 +60,8 @@ Then enable it from `Project Settings > Plugins`.
 
 ## First Use
 
+After installing or updating the plugin, build the Godot .NET project once. The `file_write` tool uses the compiled `ExclusiveTextFile` helper to create a new file safely. If another writer creates the file first, the tool reports a conflict and preserves its contents.
+
 1. Install and enable the plugin in a Godot 4.6+ .NET project.
 2. Open `MCPDock`.
 3. Start the MCP service from `Home`.

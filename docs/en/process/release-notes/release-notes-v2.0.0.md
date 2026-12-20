@@ -88,6 +88,8 @@ Compatibility is deliberately explicit: older discovery calls and legacy transpo
 
 ### 📦 Upgrade Notes
 
+After installing or updating the plugin, build the Godot .NET project once. The `file_write` tool uses the compiled `ExclusiveTextFile` helper to create a new file safely. If another writer creates the file first, the tool reports a conflict and preserves its contents.
+
 - Existing clients should prefer `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`, `prompts/get`, and canonical action tools over legacy public discovery tools.
 - HTTP clients should send `MCP-Protocol-Version: 2025-11-25`, handle `Mcp-Session-Id`, and advertise `Accept: application/json, text/event-stream`.
 - Stdio launchers should use newline-delimited JSON-RPC unless they intentionally opt into the legacy `Content-Length` compatibility mode.

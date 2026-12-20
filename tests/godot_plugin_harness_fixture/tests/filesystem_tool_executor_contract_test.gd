@@ -8,6 +8,14 @@ const TEMP_ROOT := "res://Tmp/godot_dotnet_mcp_filesystem_contracts"
 class SwitchBeforeAppend:
 	extends FilesystemExecutorScript
 
+	func _create_text(path: String, content: String) -> Error:
+		var competitor := FileAccess.open(path, FileAccess.WRITE)
+		if competitor == null:
+			return ERR_CANT_CREATE
+		competitor.store_string("competing writer")
+		competitor.close()
+		return super._create_text(path, content)
+
 	func _open_existing(path: String) -> FileAccess:
 		var replacement := FileAccess.open(path, FileAccess.WRITE)
 		if replacement == null:
@@ -26,6 +34,9 @@ class ConcurrentEditProbe:
 
 	func _store_text(_file: FileAccess, _content: String) -> bool:
 		return false
+
+	func _create_text(_path: String, _content: String) -> Error:
+		return ERR_FILE_CANT_WRITE
 
 	func _guard_protected_plugin_write(path: String) -> Dictionary:
 		if first_path.is_empty():
@@ -366,6 +377,11 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var failed_create: Dictionary = ConcurrentEditProbe.new().execute("file_write", {"action": "append", "path": TEMP_ROOT.path_join("failed-create.txt"), "content": "!"})
 	if failed_create.get("success", true):
 		return _failure("A failed store during append creation must report failure.")
+	for action in ["write", "append"]:
+		var missing := TEMP_ROOT.path_join("race-" + action + ".txt")
+		var raced: Dictionary = SwitchBeforeAppend.new().execute("file_write", {"action": action, "path": missing, "content": "!"})
+		if raced.get("success", true) or FileAccess.get_file_as_string(missing) != "competing writer":
+			return _failure("Exclusive creation must preserve a competing " + action + " target.")
 	var switched: Dictionary = SwitchBeforeAppend.new().execute("file_write", {"action": "append", "path": append_path, "content": "!"})
 	if switched.get("success", true) or FileAccess.get_file_as_bytes(append_path) != PackedByteArray([65, 0, 66]):
 		return _failure("An append must verify the file actually opened for writing.")

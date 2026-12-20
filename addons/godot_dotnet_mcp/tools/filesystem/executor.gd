@@ -575,12 +575,19 @@ func _write_validated_text(path: String, content: String, validation: Dictionary
 	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(dir_path)):
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir_path))
 
-	var file := _open_validated_target(path, validation)
-	if not file:
-		return _error(tr("Cannot write file: %s") % path)
-
-	var write_error := _replace_text(file, content)
-	file.close()
+	var write_error: Error
+	if validation.has("source_digest"):
+		var file := _open_validated_target(path, validation)
+		if not file:
+			return _error(tr("Cannot write file: %s") % path)
+		write_error = _replace_text(file, content)
+		file.close()
+	else:
+		write_error = _create_text(path, content)
+	if write_error == ERR_UNAVAILABLE:
+		return _error(tr("Build the Godot .NET project to enable exclusive file creation."))
+	if write_error == ERR_ALREADY_EXISTS:
+		return _error(tr("File changed before writing: %s") % path)
 	if write_error != OK:
 		return _error(tr("Cannot write file: %s") % path)
 
@@ -595,6 +602,16 @@ func _write_validated_text(path: String, content: String, validation: Dictionary
 	}, tr("File written"))
 
 
+func _create_text(path: String, content: String) -> Error:
+	var script := load("res://addons/godot_dotnet_mcp/tools/filesystem/ExclusiveTextFile.cs") as Script
+	if script == null or not script.can_instantiate():
+		return ERR_UNAVAILABLE
+	if not _filesystem_path_utils.validate_project_path(path, false).get("success", false):
+		return ERR_INVALID_PARAMETER
+	var creator = script.new()
+	return creator.CreateText(path, content)
+
+
 func _store_text(file: FileAccess, content: String) -> bool:
 	return file.store_string(content)
 
@@ -604,10 +621,6 @@ func _open_existing(path: String) -> FileAccess:
 
 
 func _open_validated_target(path: String, validation: Dictionary) -> FileAccess:
-	if not validation.has("source_digest"):
-		if not _filesystem_path_utils.matches_text_snapshot(path, validation):
-			return null
-		return FileAccess.open(path, FileAccess.WRITE)
 	if not _filesystem_path_utils.validate_project_path(path, false).get("success", false):
 		return null
 	var file := _open_existing(path)
