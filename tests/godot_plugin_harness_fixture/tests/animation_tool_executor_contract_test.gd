@@ -22,6 +22,10 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var actual_names: Array[String] = []
 	for tool_def in executor_tools:
 		actual_names.append(str(tool_def.get("name", "")))
+		if tool_def.get("name") == "track":
+			var fields: Dictionary = tool_def.inputSchema.properties
+			if fields.get("key", {}).get("type") != "integer" or fields.get("args", {}).get("type") != "array":
+				return _failure("Track schema must expose key indices and method arguments.")
 	for expected_name in expected_names:
 		if not actual_names.has(expected_name):
 			return _failure("Animation executor is missing tool definition '%s'." % expected_name)
@@ -39,6 +43,15 @@ func run_case(tree: SceneTree) -> Dictionary:
 	if not bool(create_anim_result.get("success", false)):
 		return _failure("Animation create failed through the split animation service.")
 
+	var player := _scene_root.get_node("Player") as AnimationPlayer
+	var idle_animation := player.get_animation("idle")
+	var initial_count := idle_animation.get_track_count()
+	for invalid in ["Sprite", "Sprite:", "Sprite:  ", "Sprite::x", "Sprite:position:"]:
+		var rejected: Dictionary = executor.execute("track", {
+			"action": "add_property_track", "path": "Player", "animation": "idle", "node_path": invalid
+		})
+		if rejected.get("success", true) or idle_animation.get_track_count() != initial_count:
+			return _failure("Malformed property paths must leave the animation intact.")
 	var add_track_result: Dictionary = executor.execute("track", {
 		"action": "add_property_track",
 		"path": "Player",
@@ -48,8 +61,6 @@ func run_case(tree: SceneTree) -> Dictionary:
 	if not bool(add_track_result.get("success", false)):
 		return _failure("Animation track creation failed through the split track service.")
 	var property_track_index := int(add_track_result.get("data", {}).get("track", -1))
-	var player := _scene_root.get_node("Player") as AnimationPlayer
-	var idle_animation := player.get_animation("idle")
 
 	var add_key_result: Dictionary = executor.execute("track", {
 		"action": "add_key",
@@ -91,8 +102,8 @@ func run_case(tree: SceneTree) -> Dictionary:
 		"animation": "idle",
 		"track": method_track_index,
 		"time": 0.5,
-		"method": "show",
-		"args": []
+		"method": "set_visible",
+		"args": [true]
 	})
 	if not bool(add_method_key_result.get("success", false)):
 		return _failure("Animation method track add_key failed through the split track service.")
@@ -100,7 +111,7 @@ func run_case(tree: SceneTree) -> Dictionary:
 		method_track_index,
 		int(add_method_key_result.get("data", {}).get("key", -1))
 	)
-	if not method_key_value is Dictionary or str(method_key_value.get("method", "")) != "show":
+	if not method_key_value is Dictionary or str(method_key_value.get("method", "")) != "set_visible" or method_key_value.get("args") != [true]:
 		return _failure("Animation method track key should preserve method call data.")
 
 	var list_tracks_result: Dictionary = executor.execute("track", {

@@ -24,6 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Animation tracks expose key indices and method arguments. Property tracks reject missing or empty property segments before changing the animation.
+
 - Process diagnostics stop reading inherited pipes after eight frames or 250 ms following child exit and flag incomplete output.
 
 - Plugin updates reject linked parent directories and restore previously removed files if stale cleanup fails.

@@ -78,6 +78,12 @@ func _add_property_track(animation: Animation, node_path: String) -> Dictionary:
 	if node_path.is_empty():
 		return _error("Node path is required")
 
+	var parts := node_path.split(":", true)
+	if parts.size() < 2:
+		return _error(tr("Property tracks require a path such as Sprite2D:position."))
+	for index in range(1, parts.size()):
+		if parts[index].strip_edges().is_empty():
+			return _error(tr("Property tracks require a path such as Sprite2D:position."))
 	var track_index := animation.add_track(Animation.TYPE_VALUE)
 	animation.track_set_path(track_index, NodePath(node_path))
 	animation.value_track_set_update_mode(track_index, Animation.UPDATE_CONTINUOUS)
@@ -121,6 +127,8 @@ func _add_key(player: AnimationPlayer, animation: Animation, args: Dictionary) -
 	if animation.track_get_type(track_index) == Animation.TYPE_METHOD:
 		var method_name := str(args.get("method", ""))
 		if not method_name.is_empty():
+			if not args.get("args", []) is Array:
+				return _error(tr("Method arguments must be an array."))
 			key_value = {
 				"method": method_name,
 				"args": args.get("args", [])
