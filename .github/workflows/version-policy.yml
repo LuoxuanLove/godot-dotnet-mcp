@@ -24,6 +24,7 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && 'version-policy-preview' || 'version-policy' }}
     if: >-
       github.event_name == 'pull_request' ||
+      github.event_name == 'merge_group' ||
       (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch) ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
        github.event.workflow_run.path == '.github/workflows/pr-policy.yml')
@@ -39,6 +40,9 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}
           POLICY_COMMIT: ${{ github.sha }}
+          GROUP_BASE_REF: ${{ github.event.merge_group.base_ref }}
+          GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           PREVIEW: ${{ github.event_name == 'pull_request' }}
           INPUT_PULL_NUMBER: ${{ github.event.inputs.pull_number }}
           REPOSITORY: ${{ github.repository }}
@@ -48,6 +52,23 @@ jobs:
           if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch" -and
               -not [string]::Equals($env:GITHUB_REF, "refs/heads/$env:DEFAULT_BRANCH", [StringComparison]::Ordinal)) {
             throw "Manual version checks must run from the default branch."
+          }
+
+          if ($env:GITHUB_EVENT_NAME -eq "merge_group") {
+            if ($env:GROUP_BASE_REF -cnotmatch '^refs/heads/[^\r\n]+$' -or
+                $env:GROUP_BASE_SHA -cnotmatch '^[0-9a-f]{40}$' -or
+                $env:GROUP_HEAD_SHA -cnotmatch '^[0-9a-f]{40}$' -or
+                $env:GROUP_HEAD_SHA -cne $env:POLICY_COMMIT) {
+              throw "Invalid merge group refs."
+            }
+            # Validate the combined tree without granting a synthetic ref release privileges.
+            "base_branch=$($env:GROUP_BASE_REF.Substring('refs/heads/'.Length))" >> $env:GITHUB_OUTPUT
+            "base_sha=$env:GROUP_BASE_SHA" >> $env:GITHUB_OUTPUT
+            "head_sha=$env:GROUP_HEAD_SHA" >> $env:GITHUB_OUTPUT
+            "head_branch=merge-group" >> $env:GITHUB_OUTPUT
+            "head_owner=$env:REPOSITORY_OWNER" >> $env:GITHUB_OUTPUT
+            "trusted_policy_ref=$env:GROUP_BASE_SHA" >> $env:GITHUB_OUTPUT
+            exit 0
           }
 
           $pullNumber = $env:EVENT_PULL_NUMBER

@@ -47,7 +47,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout policy from the target commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.repository.default_branch }}
+          persist-credentials: false
       - name: Validate objective PR fields
         if: github.event_name != 'merge_group'
         env:
