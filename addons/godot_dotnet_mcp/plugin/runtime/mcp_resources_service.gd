@@ -445,6 +445,7 @@ func _build_tool_catalog_payload() -> Dictionary:
 	if loader == null:
 		return {"tools": [], "domain_states": [], "presentationVersion": 1, "toolTree": [], "toolGroups": [], "toolLoaderStatus": _get_loader_status_safe()}
 	var snapshot: Dictionary = ToolCatalogSnapshotServiceScript.build_snapshot(loader, {
+		"derive_exposed_tools": false,
 		"presentation_views": ["legacy"]
 	})
 	if not bool(snapshot.get("success", false)):

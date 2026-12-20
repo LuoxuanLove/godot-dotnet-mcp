@@ -36,6 +36,7 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		{"category": "user", "message": "Bad user", "path": "res://user.gd", "source": "user"}
 	])
 	service.sync_load_error_incidents("sync_phase")
+	service.replace_load_errors(service.get_tool_load_errors())
 	service.sync_load_error_incidents("sync_phase")
 	health = PluginSelfDiagnosticStore.get_health_snapshot({})
 	for entry in health.recent_incidents:

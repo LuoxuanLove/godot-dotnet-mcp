@@ -4,7 +4,9 @@ class_name PluginRuntimeReloadRequestService
 
 
 func _reload_succeeded(status) -> bool:
-	if not status is Dictionary or status.is_empty() or status.get("success", true) != true:
+	if not status is Dictionary or status.is_empty():
+		return false
+	if status.has("success") and (not status.success is bool or not status.success):
 		return false
 	var failures = status.get("failed_domains")
 	return failures is Array and failures.is_empty()
@@ -36,7 +38,7 @@ func request_reload_by_script(script_path: String, reason: String = "manual", se
 		return {"success": false, "error": "Server runtime controller does not support script reload requests"}
 	var status = server_controller.request_reload_by_script(script_path, reason)
 	return {
-		"success": status is Dictionary and status.get("success", false) == true,
+		"success": status is Dictionary and status.get("success") is bool and status.success,
 		"mode": "script",
 		"script_path": script_path,
 		"reason": reason,

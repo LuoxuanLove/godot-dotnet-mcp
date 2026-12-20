@@ -1139,7 +1139,7 @@ func _verify_resources_catalog_requests_legacy_snapshot_view() -> String:
 	var source := FileAccess.get_file_as_string("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_resources_service.gd")
 	if source.is_empty():
 		return "MCP resources service source should be readable."
-	var required := "ToolCatalogSnapshotServiceScript.build_snapshot(loader, {\n\t\t\"presentation_views\": [\"legacy\"]\n\t})"
+	var required := "ToolCatalogSnapshotServiceScript.build_snapshot(loader, {\n\t\t\"derive_exposed_tools\": false,\n\t\t\"presentation_views\": [\"legacy\"]\n\t})"
 	if source.find(required) == -1:
 		return "MCP resources tool catalog payload should request only the legacy presentation view."
 	return ""

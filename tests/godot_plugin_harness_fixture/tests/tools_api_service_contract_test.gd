@@ -132,6 +132,12 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	if (catalog_manifest as Dictionary).has("removed_public_tools"):
 		return _failure("Tools API service should not expose removed public tool names in public catalog metadata.")
 	callbacks.loader.hidden = true
+	var resources := preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_resources_service.gd").new()
+	resources._get_tool_loader = Callable(callbacks, "get_tool_loader")
+	var catalog: Dictionary = resources._build_tool_catalog_payload()
+	var search := preload("res://addons/godot_dotnet_mcp/plugin/runtime/tool_catalog_search_service.gd").search(callbacks.loader, {})
+	if not catalog.tools.is_empty() or not search.success or not search.data.matches.is_empty():
+		return _failure("Catalog and exposed search must respect an empty exposure list.")
 	var empty: Dictionary = service.build_tools_list_response()
 	if not empty.tools.is_empty() or empty.exposed_tool_count != 0 or empty.tool_count != 0:
 		return _failure("An explicitly empty exposure list must not republish category tools.")

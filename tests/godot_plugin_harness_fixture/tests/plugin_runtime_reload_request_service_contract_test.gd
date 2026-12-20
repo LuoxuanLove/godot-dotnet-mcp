@@ -37,9 +37,12 @@ func run_case(_tree: SceneTree) -> Dictionary:
 
 	var controller := FakeServerController.new()
 	var unavailable := FakeServerController.new()
-	for outcome in [{}, {"failed_domains": null}, {"success": false, "failed_domains": []}]:
+	for outcome in [{}, {"failed_domains": null}, {"success": false, "failed_domains": []}, {"success": "false", "failed_domains": []}, {"success": 1, "failed_domains": []}]:
 		unavailable.domain_status = outcome
 		unavailable.all_status = outcome
+		unavailable.script_status = outcome
+		if service.request_reload_by_script("res://demo.gd", "manual", unavailable).success:
+			return _failure("Invalid script reload results must fail.")
 		if service.request_reload("user", "manual", unavailable).success or service.request_reload_all("manual", unavailable).success:
 			return _failure("A missing or failed runtime status must not report reload success.")
 	var missing_domain_status: Dictionary = service.request_reload("", "manual", controller)

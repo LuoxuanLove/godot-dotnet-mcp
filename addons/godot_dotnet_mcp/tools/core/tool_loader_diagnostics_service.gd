@@ -5,20 +5,31 @@ class_name ToolLoaderDiagnosticsService
 const PluginSelfDiagnosticStore = preload("res://addons/godot_dotnet_mcp/plugin/runtime/plugin_self_diagnostic_store.gd")
 
 var _load_errors: Array[Dictionary] = []
-var _synced_error_count := 0
+var _reported_errors: Dictionary = {}
+var _pending_errors: Array[Dictionary] = []
 var _reload_status: Dictionary = {}
 
 
 func clear_load_errors() -> void:
 	_load_errors.clear()
-	_synced_error_count = 0
+	_reported_errors.clear()
+	_pending_errors.clear()
 
 
 func replace_load_errors(load_errors: Array) -> void:
+	# Match already reported occurrences even when the registry reorders entries.
+	var reported := _reported_errors.duplicate()
 	clear_load_errors()
 	for error_info in load_errors:
 		if error_info is Dictionary:
 			_load_errors.append((error_info as Dictionary).duplicate(true))
+	for info in _load_errors:
+		var signature := JSON.stringify(info)
+		if reported.get(signature, 0) > 0:
+			reported[signature] -= 1
+			_reported_errors[signature] = int(_reported_errors.get(signature, 0)) + 1
+		else:
+			_pending_errors.append(info)
 
 
 func get_tool_load_errors() -> Array[Dictionary]:
@@ -40,14 +51,17 @@ func record_load_error(category: String, path: String, message: String, phase: S
 		"message": message
 	}
 	_load_errors.append(error_info.duplicate(true))
+	_pending_errors.append(error_info)
 	sync_load_error_incidents(phase)
 	return error_info.duplicate(true)
 
 
 func sync_load_error_incidents(phase: String) -> void:
-	while _synced_error_count < _load_errors.size():
-		var info := _load_errors[_synced_error_count]
-		_synced_error_count += 1
+	var pending := _pending_errors
+	_pending_errors = []
+	for info in pending:
+		var signature := JSON.stringify(info)
+		_reported_errors[signature] = int(_reported_errors.get(signature, 0)) + 1
 		PluginSelfDiagnosticStore.record_incident(
 			"error",
 			"tool_load_error",

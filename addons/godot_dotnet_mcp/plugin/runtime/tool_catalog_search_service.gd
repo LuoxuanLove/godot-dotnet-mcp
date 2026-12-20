@@ -26,6 +26,7 @@ static func search(loader, args: Dictionary) -> Dictionary:
 	var include_schema := bool(args.get("include_schema", false))
 
 	var snapshot := ToolCatalogSnapshotServiceScript.build_snapshot(loader, {
+		"derive_exposed_tools": false,
 		"presentation_views": ["legacy"]
 	})
 	if not bool(snapshot.get("success", false)):
