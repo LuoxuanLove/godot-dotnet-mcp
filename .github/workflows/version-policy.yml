@@ -68,9 +68,10 @@ jobs:
             "head_branch=merge-group" >> $env:GITHUB_OUTPUT
             "head_owner=$env:REPOSITORY_OWNER" >> $env:GITHUB_OUTPUT
             $policy = $env:GROUP_BASE_SHA
-            $scripts = gh api "repos/$env:REPOSITORY/contents/scripts?ref=$policy" --jq '.[].name'
-            if ($LASTEXITCODE -ne 0) { throw "Cannot resolve base policy." }
-            if ($scripts -cnotcontains 'validate_pr_policy.py') {
+            $validator = gh api "repos/$env:REPOSITORY/contents/scripts/validate_pr_version_policy.ps1?ref=$policy" --jq '.sha'
+            if ($LASTEXITCODE -ne 0 -or $validator -cnotmatch '^[0-9a-f]{40}$') { throw "Cannot resolve base version policy." }
+            # The legacy validator only recognizes the pre-v2 bridge path.
+            if ($validator -ceq '03aa132a11c3b546d5214bd642f0db8a9b88b1f4') {
               $policy = '95bc1f5015b05a1ccb700e1397ebbc96c9d5a322'
             }
             "trusted_policy_ref=$policy" >> $env:GITHUB_OUTPUT
@@ -191,7 +192,7 @@ jobs:
                   $pr.head.sha -cnotmatch '^[a-f0-9]{40}$') { continue }
               $sha = $pr.head.sha
               $query = 'query($owner:String!, $repo:String!, $number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){headRefOid mergeQueueEntry{headCommit{oid} pullRequest{headRefOid}}}}}'
-              $entry = gh api graphql -f query=$query -f owner=$env:GITHUB_REPOSITORY_OWNER -f repo=($env:GITHUB_REPOSITORY.Split('/')[1]) -F number=$pr.number --jq '.data.repository.pullRequest' | ConvertFrom-Json
+              $entry = gh api graphql -f "query=$query" -f "owner=$env:GITHUB_REPOSITORY_OWNER" -f "repo=$($env:GITHUB_REPOSITORY.Split('/')[1])" -F "number=$($pr.number)" --jq '.data.repository.pullRequest' | ConvertFrom-Json
               if ($LASTEXITCODE -ne 0) { throw "Cannot verify merge queue entry." }
               if (-not $entry.mergeQueueEntry -or $entry.headRefOid -cne $sha -or
                   $entry.mergeQueueEntry.pullRequest.headRefOid -cne $sha) { continue }
