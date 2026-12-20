@@ -42,8 +42,9 @@ EXAMPLES:
 						"description": "Bus action"
 					},
 					"bus": {
-						"type": "string",
-						"description": "Bus name or index"
+						"type": ["string", "integer"],
+						"minimum": 0,
+						"description": "Bus name or zero-based index. The add action accepts a name and defaults to NewBus."
 					},
 					"volume_db": {
 						"type": "number",
@@ -177,6 +178,8 @@ func _execute_bus(args: Dictionary) -> Dictionary:
 		"get_info":
 			return _get_bus_info(args.get("bus", "Master"))
 		"add":
+			if not args.get("bus", "NewBus") is String:
+				return _error(tr("A new bus requires a name."))
 			return _add_bus(args.get("bus", "NewBus"))
 		"remove":
 			return _remove_bus(args.get("bus", ""))
@@ -201,8 +204,11 @@ func _execute_bus(args: Dictionary) -> Dictionary:
 
 
 func _get_bus_index(bus) -> int:
-	if bus is int:
-		return bus
+	# JSON numbers may arrive as floats. Numeric strings are still bus names.
+	if bus is int or bus is float:
+		if bus >= 0 and bus < AudioServer.bus_count and bus == int(bus):
+			return int(bus)
+		return -1
 	if bus is String:
 		for i in range(AudioServer.bus_count):
 			if AudioServer.get_bus_name(i) == bus:
