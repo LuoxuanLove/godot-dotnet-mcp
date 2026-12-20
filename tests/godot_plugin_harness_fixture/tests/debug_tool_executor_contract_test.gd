@@ -157,11 +157,10 @@ class InheritedPipeProbe:
 	var continuous := false
 
 	func _drain_ticks() -> int:
-		if continuous:
-			return 0
 		if expire_after_slice:
 			return FINAL_DRAIN_MSEC if reads >= 2 else 0
-		return super._drain_ticks()
+		# Isolate the frame limit from scheduling pauses in the test runner.
+		return 0
 
 	func _read_output(pipe, output: PackedByteArray) -> bool:
 		if not is_busy():
