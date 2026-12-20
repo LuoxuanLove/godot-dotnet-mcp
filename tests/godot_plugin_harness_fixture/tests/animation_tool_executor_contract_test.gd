@@ -46,6 +46,15 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var player := _scene_root.get_node("Player") as AnimationPlayer
 	var idle_animation := player.get_animation("idle")
 	var initial_count := idle_animation.get_track_count()
+	for valid in [":position", "Sprite:position:x"]:
+		var added: Dictionary = executor.execute("track", {
+			"action": "add_property_track", "path": "Player", "animation": "idle", "node_path": valid
+		})
+		if not added.get("success", false) or idle_animation.get_track_count() != initial_count + 1:
+			return _failure("Expected a valid property track for " + valid)
+		if idle_animation.track_get_path(initial_count) != NodePath(valid):
+			return _failure("Stored property path differs from " + valid)
+		idle_animation.remove_track(initial_count)
 	for invalid in ["Sprite", "Sprite:", "Sprite:  ", "Sprite::x", "Sprite:position:"]:
 		var rejected: Dictionary = executor.execute("track", {
 			"action": "add_property_track", "path": "Player", "animation": "idle", "node_path": invalid
@@ -113,6 +122,16 @@ func run_case(tree: SceneTree) -> Dictionary:
 	)
 	if not method_key_value is Dictionary or str(method_key_value.get("method", "")) != "set_visible" or method_key_value.get("args") != [true]:
 		return _failure("Animation method track key should preserve method call data.")
+	var invalid_call := {"method": "set_visible", "args": "bad"}
+	for payload in [invalid_call, JSON.stringify(invalid_call), {"method": "", "args": []}]:
+		var rejected_call: Dictionary = executor.execute("track", {
+			"action": "add_key", "path": "Player", "animation": "idle", "track": method_track_index,
+			"time": idle_animation.track_get_key_time(method_track_index, 0), "value": payload
+		})
+		if rejected_call.get("success", true) or idle_animation.track_get_key_count(method_track_index) != 1:
+			return _failure("Malformed method keys must be rejected before insertion.")
+		if idle_animation.track_get_key_value(method_track_index, 0) != method_key_value:
+			return _failure("Rejected input must preserve the existing method key.")
 
 	var list_tracks_result: Dictionary = executor.execute("track", {
 		"action": "list",

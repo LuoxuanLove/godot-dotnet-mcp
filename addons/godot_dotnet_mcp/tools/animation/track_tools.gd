@@ -127,8 +127,6 @@ func _add_key(player: AnimationPlayer, animation: Animation, args: Dictionary) -
 	if animation.track_get_type(track_index) == Animation.TYPE_METHOD:
 		var method_name := str(args.get("method", ""))
 		if not method_name.is_empty():
-			if not args.get("args", []) is Array:
-				return _error(tr("Method arguments must be an array."))
 			key_value = {
 				"method": method_name,
 				"args": args.get("args", [])
@@ -138,7 +136,15 @@ func _add_key(player: AnimationPlayer, animation: Animation, args: Dictionary) -
 		return _error("Key value is required")
 
 	var normalized_value = _normalize_key_value(player, animation, track_index, key_value)
+	if animation.track_get_type(track_index) == Animation.TYPE_METHOD:
+		if not normalized_value is Dictionary or not normalized_value.get("args") is Array:
+			return _error(tr("Method keys require a method name and an argument array."))
+		var method = normalized_value.get("method")
+		if not (method is String or method is StringName) or str(method).strip_edges().is_empty():
+			return _error(tr("Method keys require a method name and an argument array."))
 	var key_index := animation.track_insert_key(track_index, time, normalized_value)
+	if key_index < 0:
+		return _error(tr("Failed to insert animation key."))
 	return _success({
 		"track": track_index,
 		"key": key_index,
