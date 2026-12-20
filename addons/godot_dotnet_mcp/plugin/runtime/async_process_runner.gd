@@ -102,27 +102,26 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 	else:
 		job.unconfirmed = true
 	# A descendant may keep an inherited pipe writable after the direct child exits.
-	var drain_deadline := mini(deadline, Time.get_ticks_msec() + FINAL_DRAIN_MSEC)
-	# Windows reports ERR_FILE_CANT_READ for both a quiet pipe and a closed one.
-	# Only observed post-exit activity establishes that a writer is still active.
-	var inherited_activity := false
+	var drain_deadline := mini(deadline, _drain_ticks() + FINAL_DRAIN_MSEC)
+	var pending_output := true
 	for frame in range(FINAL_DRAIN_FRAMES):
 		if generation != _generation or (request != null and request.expired()):
 			truncated = true
 			break
-		if Time.get_ticks_msec() >= drain_deadline:
-			truncated = truncated or inherited_activity or frame == 0
+		if _drain_ticks() >= drain_deadline:
+			truncated = truncated or pending_output
 			break
-		var before := stdout.size() + stderr.size()
+		var before_stdout := stdout.size()
+		var before_stderr := stderr.size()
 		truncated = _read_output(process.get("stdio"), stdout) or truncated
 		truncated = _read_output(process.get("stderr"), stderr) or truncated
-		var received := stdout.size() + stderr.size() > before
-		if frame > 0 and received:
-			inherited_activity = true
+		var received := stdout.size() > before_stdout or stderr.size() > before_stderr
+		var full_slice := stdout.size() - before_stdout >= MAX_READ_BYTES_PER_FRAME or stderr.size() - before_stderr >= MAX_READ_BYTES_PER_FRAME
+		pending_output = full_slice or (frame > 0 and received) or _pipe_active(process.get("stdio")) or _pipe_active(process.get("stderr"))
 		if not received and _pipe_finished(process.get("stdio")) and _pipe_finished(process.get("stderr")):
 			break
 		if frame + 1 == FINAL_DRAIN_FRAMES:
-			truncated = truncated or inherited_activity
+			truncated = truncated or pending_output
 			break
 		await tree.process_frame
 	for key in ["stdio", "stderr"]:
@@ -194,6 +193,15 @@ func _signal_unix_group(pid: int) -> int:
 			if helper > 0:
 				return helper
 	return -1
+
+
+func _drain_ticks() -> int:
+	return Time.get_ticks_msec()
+
+
+func _pipe_active(pipe) -> bool:
+	# Godot on Windows reports CANT_READ for both a quiet pipe and a closed one.
+	return not _pipe_finished(pipe) and pipe.get_error() != ERR_FILE_CANT_READ
 
 
 func _pipe_finished(pipe) -> bool:
