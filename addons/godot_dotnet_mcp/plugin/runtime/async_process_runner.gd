@@ -103,17 +103,26 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 		job.unconfirmed = true
 	# A descendant may keep an inherited pipe writable after the direct child exits.
 	var drain_deadline := mini(deadline, Time.get_ticks_msec() + FINAL_DRAIN_MSEC)
+	# Windows reports ERR_FILE_CANT_READ for both a quiet pipe and a closed one.
+	# Only observed post-exit activity establishes that a writer is still active.
+	var inherited_activity := false
 	for frame in range(FINAL_DRAIN_FRAMES):
-		if generation != _generation or (request != null and request.expired()) or Time.get_ticks_msec() >= drain_deadline:
+		if generation != _generation or (request != null and request.expired()):
 			truncated = true
+			break
+		if Time.get_ticks_msec() >= drain_deadline:
+			truncated = truncated or inherited_activity or frame == 0
 			break
 		var before := stdout.size() + stderr.size()
 		truncated = _read_output(process.get("stdio"), stdout) or truncated
 		truncated = _read_output(process.get("stderr"), stderr) or truncated
-		if stdout.size() + stderr.size() == before:
+		var received := stdout.size() + stderr.size() > before
+		if frame > 0 and received:
+			inherited_activity = true
+		if not received and _pipe_finished(process.get("stdio")) and _pipe_finished(process.get("stderr")):
 			break
 		if frame + 1 == FINAL_DRAIN_FRAMES:
-			truncated = true
+			truncated = truncated or inherited_activity
 			break
 		await tree.process_frame
 	for key in ["stdio", "stderr"]:
@@ -121,11 +130,11 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 		if pipe is FileAccess:
 			pipe.close()
 	cancelled = generation != _generation or (request != null and request.expired())
-	var output_text := _decode_output(stdout)
+	var output_text := _decode_output(stdout, truncated)
 	if not stderr.is_empty():
 		if not output_text.is_empty():
 			output_text += "\n"
-		output_text += _decode_output(stderr)
+		output_text += _decode_output(stderr, truncated)
 	return {
 		"success": not still_running and kill_error == OK,
 		"error": tr("Process termination could not be confirmed.") if still_running or kill_error != OK else "",
@@ -187,8 +196,12 @@ func _signal_unix_group(pid: int) -> int:
 	return -1
 
 
-func _decode_output(data: PackedByteArray) -> String:
-	if data.size() == MAX_OUTPUT_BYTES:
+func _pipe_finished(pipe) -> bool:
+	return not (pipe is FileAccess) or pipe.eof_reached() or pipe.get_error() == ERR_FILE_EOF
+
+
+func _decode_output(data: PackedByteArray, truncated: bool = false) -> String:
+	if not data.is_empty() and (truncated or data.size() == MAX_OUTPUT_BYTES):
 		var start := data.size() - 1
 		while start > 0 and (data[start] & 0xc0) == 0x80:
 			start -= 1
