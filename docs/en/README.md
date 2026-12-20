@@ -38,6 +38,8 @@ If most of your work happens in the Godot editor and the running game, not just 
 
 ## Installation
 
+After either installation method, build the Godot .NET project before creating files with `file_write`. See **First use** for projects with custom compile items.
+
 ### Install from the Godot Asset Library
 
 1. Open your project in Godot.
@@ -58,6 +60,8 @@ addons/godot_dotnet_mcp
 Then enable the plugin in `Project Settings > Plugins`.
 
 ## First use
+
+Build your Godot .NET project after installation or updates. If the project excludes `addons` from compilation, explicitly include `addons/godot_dotnet_mcp/tools/filesystem/ExclusiveTextFile.cs`. Until the helper is built, `file_write` returns `unavailable` when creating files.
 
 1. Install and enable the plugin in a Godot 4.6+ .NET project.
 2. Open `MCPDock`.

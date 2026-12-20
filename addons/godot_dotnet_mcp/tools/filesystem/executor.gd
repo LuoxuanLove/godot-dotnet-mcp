@@ -561,6 +561,10 @@ func _write_file(path: String, content: String) -> Dictionary:
 	if not bool(text_path_result.get("success", false)):
 		return text_path_result
 	path = str(text_path_result.get("path", path))
+	return _write_validated_text(path, content, text_path_result)
+
+
+func _write_validated_text(path: String, content: String, validation: Dictionary) -> Dictionary:
 
 	var protected_error = _guard_protected_plugin_write(path)
 	if not protected_error.is_empty():
@@ -571,12 +575,21 @@ func _write_file(path: String, content: String) -> Dictionary:
 	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(dir_path)):
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir_path))
 
-	var file = FileAccess.open(path, FileAccess.WRITE)
-	if not file:
-		return _error("Cannot write file: %s" % path)
-
-	file.store_string(content)
-	file.close()
+	var write_error: Error
+	if validation.has("source_digest"):
+		var file := _open_validated_target(path, validation)
+		if not file:
+			return _error(tr("Cannot write file: %s") % path)
+		write_error = _replace_text(file, content)
+		file.close()
+	else:
+		write_error = _create_text(path, content)
+	if write_error == ERR_UNAVAILABLE:
+		return _creation_error("unavailable", tr("Build the Godot .NET project to enable exclusive file creation."))
+	if write_error == ERR_ALREADY_EXISTS:
+		return _creation_error("file_conflict", tr("File changed before writing: %s") % path)
+	if write_error != OK:
+		return _error(tr("Cannot write file: %s") % path)
 
 	# Refresh filesystem
 	var fs = _get_filesystem()
@@ -586,7 +599,55 @@ func _write_file(path: String, content: String) -> Dictionary:
 	return _success({
 		"path": path,
 		"size": content.length()
-	}, "File written")
+	}, tr("File written"))
+
+
+func _creation_error(code: String, message: String) -> Dictionary:
+	var result := _error(message, {"code": code})
+	result["error_code"] = code
+	return result
+
+
+func _create_text(path: String, content: String) -> Error:
+	var script := load("res://addons/godot_dotnet_mcp/tools/filesystem/ExclusiveTextFile.cs") as Script
+	if script == null or not script.can_instantiate():
+		return ERR_UNAVAILABLE
+	if not _filesystem_path_utils.validate_project_path(path, false).get("success", false):
+		return ERR_INVALID_PARAMETER
+	var creator = script.new()
+	return creator.CreateText(path, content)
+
+
+func _store_text(file: FileAccess, content: String) -> bool:
+	return file.store_string(content)
+
+
+func _open_existing(path: String) -> FileAccess:
+	return FileAccess.open(path, FileAccess.READ_WRITE)
+
+
+func _open_validated_target(path: String, validation: Dictionary) -> FileAccess:
+	if not _filesystem_path_utils.validate_project_path(path, false).get("success", false):
+		return null
+	var file := _open_existing(path)
+	if file != null and not _filesystem_path_utils.matches_text_handle(file, validation):
+		file.close()
+		return null
+	return file
+
+
+func _replace_text(file: FileAccess, content: String) -> Error:
+	file.seek(0)
+	if not _store_text(file, content):
+		return ERR_FILE_CANT_WRITE
+	var end := file.get_position()
+	file.flush()
+	var error := file.get_error()
+	if error != OK:
+		return error
+	if file.get_length() > end:
+		return file.resize(end)
+	return OK
 
 
 func _append_file(path: String, content: String) -> Dictionary:
@@ -597,20 +658,30 @@ func _append_file(path: String, content: String) -> Dictionary:
 	if not bool(path_result.get("success", false)):
 		return path_result
 	path = str(path_result.get("path", ""))
-	var text_path_result := _filesystem_path_utils.validate_text_file_path(path, true, "append_file")
+	var text_path_result := _filesystem_path_utils.validate_text_file_path(path, true, "append_file", true, true)
 	if not bool(text_path_result.get("success", false)):
 		return text_path_result
 	path = str(text_path_result.get("path", path))
 
-	# Read existing content if file exists
-	var existing = ""
-	if FileAccess.file_exists(path):
-		var read_file = FileAccess.open(path, FileAccess.READ)
-		if read_file:
-			existing = read_file.get_as_text()
-			read_file.close()
-
-	return _write_file(path, existing + content)
+	if not text_path_result.has("source_digest"):
+		return _write_validated_text(path, content, text_path_result)
+	var protected_error := _guard_protected_plugin_write(path)
+	if not protected_error.is_empty():
+		return protected_error
+	var file := _open_validated_target(path, text_path_result)
+	if file == null:
+		return _error(tr("Cannot append to file: %s") % path)
+	file.seek_end()
+	var stored := _store_text(file, content)
+	file.flush()
+	var write_error := file.get_error()
+	file.close()
+	if not stored or write_error != OK:
+		return _error(tr("Cannot append to file: %s") % path)
+	var fs = _get_filesystem()
+	if fs:
+		fs.scan()
+	return _success({"path": path, "size": int(text_path_result.character_count) + content.length()}, tr("File written"))
 
 
 func _delete_file(path: String) -> Dictionary:
@@ -993,7 +1064,7 @@ func _find_and_replace(find: String, replace: String, path: String, filter: Stri
 		if not bool(file_path_result.get("success", false)):
 			return file_path_result
 		file_path = str(file_path_result.get("path", file_path))
-		var text_path_result := _filesystem_path_utils.validate_text_file_path(file_path, false, "find_and_replace file")
+		var text_path_result := _filesystem_path_utils.validate_text_file_path(file_path, false, "find_and_replace file", true)
 		if not bool(text_path_result.get("success", false)):
 			skipped_files.append({
 				"path": file_path,
@@ -1003,13 +1074,8 @@ func _find_and_replace(find: String, replace: String, path: String, filter: Stri
 			continue
 		file_path = str(text_path_result.get("path", file_path))
 
-		var file = FileAccess.open(file_path, FileAccess.READ)
-		if not file:
-			continue
-
-		var content = file.get_as_text()
-		file.close()
-
+		var content := str(text_path_result.source_text)
+		text_path_result.erase("source_text")
 		var new_content = content.replace(find, replace)
 		if new_content != content:
 			var protected_error := _guard_protected_plugin_write(file_path)
@@ -1017,26 +1083,33 @@ func _find_and_replace(find: String, replace: String, path: String, filter: Stri
 				return protected_error
 			pending_writes.append({
 				"path": file_path,
+				"validation": text_path_result,
 				"content": new_content
 			})
 			total_replacements += content.count(find)
 
+	# Detect conflicts across the complete batch before committing the first file.
+	for pending in pending_writes:
+		if not _filesystem_path_utils.matches_text_snapshot(pending.path, pending.validation):
+			return _error(tr("File changed before replacement: %s") % pending.path, {
+				"path": pending.path, "partial_write": false, "modified_files": []
+			})
 	var modified_files: Array[String] = []
 	for pending_write in pending_writes:
 		var file_path := str(pending_write.get("path", ""))
-		var write_file = FileAccess.open(file_path, FileAccess.WRITE)
+		var write_file := _open_validated_target(file_path, pending_write.validation)
 		if not write_file:
 			return _error("Failed to open file for replacement write: %s" % file_path, {
 				"path": file_path,
 				"partial_write": not modified_files.is_empty(),
 				"modified_files": modified_files
 			})
-		write_file.store_string(str(pending_write.get("content", "")))
-		write_file.flush()
-		var write_error := write_file.get_error()
+		var write_error := _replace_text(write_file, str(pending_write.content))
 		write_file.close()
 		if write_error != OK:
-			return _error("Failed to write replacement content: %s" % file_path, {
+			if not _filesystem_path_utils.matches_text_snapshot(file_path, pending_write.validation):
+				modified_files.append(file_path)
+			return _error(tr("Failed to write replacement content: %s") % file_path, {
 				"path": file_path,
 				"error_code": write_error,
 				"partial_write": not modified_files.is_empty(),

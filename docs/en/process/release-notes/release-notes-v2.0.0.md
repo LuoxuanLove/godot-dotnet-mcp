@@ -88,6 +88,8 @@ Compatibility is deliberately explicit: older discovery calls and legacy transpo
 
 ### 📦 Upgrade Notes
 
+Build your Godot .NET project after installation or updates. If the project excludes `addons` from compilation, explicitly include `addons/godot_dotnet_mcp/tools/filesystem/ExclusiveTextFile.cs`. Until the helper is built, `file_write` returns `unavailable` when creating files.
+
 - Existing clients should prefer `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`, `prompts/get`, and canonical action tools over legacy public discovery tools.
 - HTTP clients should send `MCP-Protocol-Version: 2025-11-25`, handle `Mcp-Session-Id`, and advertise `Accept: application/json, text/event-stream`.
 - Stdio launchers should use newline-delimited JSON-RPC unless they intentionally opt into the legacy `Content-Length` compatibility mode.

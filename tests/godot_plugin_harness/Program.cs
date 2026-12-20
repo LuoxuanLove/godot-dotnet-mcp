@@ -402,6 +402,12 @@ internal static class Program
                 : (Succeeded: false, ExitCode: -1, StdOut: string.Empty, StdErr: "Godot executable missing for exported PluginRoslynService probe.", TimedOut: false);
             serviceProbeStopwatch.Stop();
             phaseTimings.Add(new PhaseTiming("probe_exported_plugin_roslyn_service", serviceProbeStopwatch.ElapsedMilliseconds));
+            var filesystemTimer = Stopwatch.StartNew();
+            var filesystemProbe = stageBuild.Succeeded && !string.IsNullOrWhiteSpace(explicitGodotPath) && File.Exists(explicitGodotPath)
+                ? await RunGodotHarnessAsync(stageRoot, explicitGodotPath, "exported-filesystem-probe",
+                    ["filesystem_tool_executor_contracts"], processRegistry)
+                : (Succeeded: false, ExitCode: -1, StdOut: string.Empty, StdErr: "Filesystem probe requires a successful build and Godot.", TimedOut: false);
+            phaseTimings.Add(new PhaseTiming("probe_exported_filesystem", filesystemTimer.ElapsedMilliseconds));
 
             var succeeded = stageBuild.Succeeded
                 && !fixtureHasRoslynPackageReference
@@ -413,7 +419,8 @@ internal static class Program
                 && missingRoslynRuntimeManifestFiles.Length == 0
                 && exportedRoslynRuntimeExecutable
                 && runtimeProbe.Succeeded
-                && serviceProbe.Succeeded;
+                && serviceProbe.Succeeded
+                && filesystemProbe.Succeeded;
             preserveStageRoot = keepStageRoot && !succeeded;
             var summary = new
             {
@@ -448,6 +455,11 @@ internal static class Program
                 exportedPluginRoslynServiceProbeTimedOut = serviceProbe.TimedOut,
                 exportedPluginRoslynServiceProbeStdout = ToSerializedProcessOutput(serviceProbe.StdOut),
                 exportedPluginRoslynServiceProbeStderr = ToSerializedProcessOutput(serviceProbe.StdErr),
+                exportedFilesystemProbeSucceeded = filesystemProbe.Succeeded,
+                exportedFilesystemProbeExitCode = filesystemProbe.ExitCode,
+                exportedFilesystemProbeTimedOut = filesystemProbe.TimedOut,
+                exportedFilesystemProbeStdout = ToSerializedProcessOutput(filesystemProbe.StdOut),
+                exportedFilesystemProbeStderr = ToSerializedProcessOutput(filesystemProbe.StdErr),
                 stdout = ToSerializedProcessOutput(stageBuild.StdOut),
                 stderr = ToSerializedProcessOutput(stageBuild.StdErr),
                 phaseTimings,
