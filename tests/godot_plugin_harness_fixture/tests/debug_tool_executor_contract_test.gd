@@ -147,6 +147,17 @@ func _assert_dotnet_build_disables_build_servers() -> String:
 	return ""
 
 
+class InheritedPipeProbe:
+	extends AsyncProcessRunner
+
+	func _read_output(_pipe, output: PackedByteArray) -> bool:
+		# A slow descendant contributes a single byte every frame.
+		super._read_output(_pipe, output)
+		if output.size() < 65536:
+			output.append(65)
+		return false
+
+
 func _assert_process_waits_yield(tree: SceneTree) -> String:
 	var runner := AsyncProcessRunner.new()
 	var script_path := TEMP_ROOT.path_join("slow_process.gd")
@@ -173,6 +184,10 @@ func _assert_process_waits_yield(tree: SceneTree) -> String:
 	var pid := int(timeout_result.get("data", {}).get("pid", -1))
 	if pid > 0 and OS.is_process_running(pid):
 		return "The timed-out process must be confirmed stopped."
+	var inherited := InheritedPipeProbe.new()
+	var drained: Dictionary = await inherited.run_async(OS.get_executable_path(), arguments, 10000)
+	if not drained.get("success", false) or not drained.data.output_truncated or drained.data.timed_out or inherited.is_busy():
+		return "A continuing pipe writer must reach the post-exit drain budget and release the runner: %s" % str(drained).left(380)
 	_cancel_runner_after_frame.call_deferred(tree, runner)
 	var cancelled_result: Dictionary = await runner.run_async(OS.get_executable_path(), arguments, 10000)
 	if not bool(cancelled_result.get("data", {}).get("cancelled", false)) or bool(cancelled_result.get("data", {}).get("still_running", true)):

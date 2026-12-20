@@ -4,6 +4,8 @@ extends RefCounted
 const MAX_TIMEOUT_MSEC := 120000
 const MAX_READ_BYTES_PER_FRAME := 64 * 1024
 const MAX_OUTPUT_BYTES := 256 * 1024
+const FINAL_DRAIN_MSEC := 250
+const FINAL_DRAIN_FRAMES := 8
 const EXIT_CONFIRMATION_MSEC := 1000
 const MAX_ACTIVE_PROCESSES := 4
 
@@ -99,12 +101,19 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 		_active_processes.erase(pid)
 	else:
 		job.unconfirmed = true
-	# A quick child can exit between two frames with several pipe slices unread.
-	while true:
+	# A descendant may keep an inherited pipe writable after the direct child exits.
+	var drain_deadline := mini(deadline, Time.get_ticks_msec() + FINAL_DRAIN_MSEC)
+	for frame in range(FINAL_DRAIN_FRAMES):
+		if generation != _generation or (request != null and request.expired()) or Time.get_ticks_msec() >= drain_deadline:
+			truncated = true
+			break
 		var before := stdout.size() + stderr.size()
 		truncated = _read_output(process.get("stdio"), stdout) or truncated
 		truncated = _read_output(process.get("stderr"), stderr) or truncated
 		if stdout.size() + stderr.size() == before:
+			break
+		if frame + 1 == FINAL_DRAIN_FRAMES:
+			truncated = true
 			break
 		await tree.process_frame
 	for key in ["stdio", "stderr"]:

@@ -24,6 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Process diagnostics stop reading inherited pipes after eight frames or 250 ms following child exit and flag incomplete output.
+
 - Plugin updates reject linked parent directories and restore previously removed files if stale cleanup fails.
 - Editor automation now returns a timeout to the caller while keeping conflicting actions blocked until the original operation finishes.
 - Bounded HTTP connection admission, receive slices, header and chunk sizes, and request draining across frames. Idle incomplete requests are parsed again only after new bytes arrive.
