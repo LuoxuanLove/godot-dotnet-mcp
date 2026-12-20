@@ -103,13 +103,13 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 		job.unconfirmed = true
 	# A descendant may keep an inherited pipe writable after the direct child exits.
 	var drain_deadline := mini(deadline, _drain_ticks() + FINAL_DRAIN_MSEC)
-	var pending_output := true
+	var pending_output := false
 	for frame in range(FINAL_DRAIN_FRAMES):
 		if generation != _generation or (request != null and request.expired()):
 			truncated = true
 			break
 		if _drain_ticks() >= drain_deadline:
-			truncated = truncated or pending_output
+			truncated = truncated or frame == 0 or pending_output
 			break
 		var before_stdout := stdout.size()
 		var before_stderr := stderr.size()
@@ -117,7 +117,7 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 		truncated = _read_output(process.get("stderr"), stderr) or truncated
 		var received := stdout.size() > before_stdout or stderr.size() > before_stderr
 		var full_slice := stdout.size() - before_stdout >= MAX_READ_BYTES_PER_FRAME or stderr.size() - before_stderr >= MAX_READ_BYTES_PER_FRAME
-		pending_output = full_slice or (frame > 0 and received) or _pipe_active(process.get("stdio")) or _pipe_active(process.get("stderr"))
+		pending_output = pending_output or full_slice or (frame > 0 and received) or _pipe_active(process.get("stdio")) or _pipe_active(process.get("stderr"))
 		if not received and _pipe_finished(process.get("stdio")) and _pipe_finished(process.get("stderr")):
 			break
 		if frame + 1 == FINAL_DRAIN_FRAMES:

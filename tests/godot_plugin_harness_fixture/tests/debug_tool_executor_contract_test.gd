@@ -151,10 +151,14 @@ class InheritedPipeProbe:
 	extends AsyncProcessRunner
 
 	var reads := 0
-	var cancel_on_drain := false
+	var late_bytes := 0
+	var cancel_request: AsyncProcessRunner.Request
 	var expire_after_slice := false
+	var continuous := false
 
 	func _drain_ticks() -> int:
+		if continuous:
+			return 0
 		if expire_after_slice:
 			return FINAL_DRAIN_MSEC if reads >= 2 else 0
 		return super._drain_ticks()
@@ -162,14 +166,20 @@ class InheritedPipeProbe:
 	func _read_output(pipe, output: PackedByteArray) -> bool:
 		if not is_busy():
 			reads += 1
-			if cancel_on_drain and reads == 1:
-				cancel_all()
-			if cancel_on_drain:
+			if cancel_request != null:
+				cancel_request.cancelled = true
+				return false
+			if continuous:
+				output.append(65)
 				return false
 			if expire_after_slice and reads == 1:
 				output.append_array("x".repeat(MAX_READ_BYTES_PER_FRAME).to_utf8_buffer())
 				return false
-		return super._read_output(pipe, output)
+		var before := output.size()
+		var truncated := super._read_output(pipe, output)
+		if reads > 2:
+			late_bytes += output.size() - before
+		return truncated
 
 
 func _assert_process_waits_yield(tree: SceneTree) -> String:
@@ -206,15 +216,20 @@ func _assert_process_waits_yield(tree: SceneTree) -> String:
 	var drained: Dictionary = await inherited.run_async(executable, child_args, 10000)
 	if not drained.get("success", false) or drained.data.exit_code != 0 or drained.data.timed_out or inherited.is_busy():
 		return "A direct child must exit normally even when its descendant keeps writing."
-	if inherited.reads < 2 or inherited.reads > 16:
+	if inherited.reads < 4 or inherited.reads > 16 or (inherited.late_bytes > 0 and not drained.data.output_truncated):
 		return "Inherited pipes must reach the post-exit drain budget: %s" % inherited.reads
 	if not drained.data.output_text.contains("inherited-output") or not drained.data.output_text.contains("inherited-error"):
 		return "The fixture must inherit and write to both pipes."
 	var stopped := InheritedPipeProbe.new()
-	stopped.cancel_on_drain = true
-	var interrupted: Dictionary = await stopped.run_async(executable, child_args, 10000)
-	if not interrupted.data.cancelled or interrupted.data.exit_code != -1 or stopped.reads != 2:
+	stopped.cancel_request = AsyncProcessRunner.Request.new()
+	var interrupted: Dictionary = await stopped.run_async(executable, child_args, 10000, stopped.cancel_request)
+	if not interrupted.data.cancelled or not interrupted.data.output_truncated or interrupted.data.exit_code != -1 or stopped.reads != 2:
 		return "A cancellation during final drain must stop after the current slice."
+	var continuous := InheritedPipeProbe.new()
+	continuous.continuous = true
+	var capped: Dictionary = await continuous.run_async(executable, child_args, 10000)
+	if continuous.reads != 16 or not capped.data.output_truncated:
+		return "A fixed clock must still stop continuous output after eight read pairs."
 	var expiring := InheritedPipeProbe.new()
 	expiring.expire_after_slice = true
 	var expired: Dictionary = await expiring.run_async(executable, child_args, 10000)
