@@ -189,7 +189,23 @@ function Invoke-PolicyScenario {
 
         Write-Host "Scenario '$Name' passed."
     } finally {
-        Remove-Item -LiteralPath $repo -Recurse -Force
+        # A Windows filesystem watcher may briefly retain the fixture's Git files.
+        for ($attempt = 0; $attempt -lt 5; $attempt++) {
+            if (-not (Test-Path -LiteralPath $repo)) { break }
+            $fixture = Get-Item -LiteralPath $repo -Force
+            if ($fixture.Name -notmatch '^godot-dotnet-mcp-version-policy-[0-9a-f]{32}$' -or
+                $fixture.Parent.FullName -ne [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -or
+                ($fixture.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Unexpected version policy fixture path."
+            }
+            try {
+                Remove-Item -LiteralPath $fixture.FullName -Recurse -Force -ErrorAction Stop
+                break
+            } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+                if ($attempt -eq 4) { throw }
+                Start-Sleep -Milliseconds (100 * ($attempt + 1))
+            }
+        }
     }
 }
 

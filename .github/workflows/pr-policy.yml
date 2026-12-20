@@ -47,7 +47,31 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Resolve trusted policy revision
+        id: policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          PR_NUMBER: ${{ github.event.inputs.pull_number }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+            BASE_SHA=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json baseRefOid --jq '.baseRefOid')
+          fi
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          # Bootstrap pre-validator bases from an immutable integration commit.
+          scripts=$(gh api "repos/$GITHUB_REPOSITORY/contents/scripts?ref=$BASE_SHA" --jq '.[].name')
+          if ! grep -Fxq validate_pr_policy.py <<< "$scripts" || ! grep -Fxq test_validate_pr_policy.py <<< "$scripts"; then
+            BASE_SHA=95bc1f5015b05a1ccb700e1397ebbc96c9d5a322
+          fi
+          echo "ref=$BASE_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout policy from the target commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.policy.outputs.ref }}
+          persist-credentials: false
       - name: Validate objective PR fields
         if: github.event_name != 'merge_group'
         env:
