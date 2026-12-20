@@ -1,0 +1,54 @@
+addons/godot_dotnet_mcp/tools/filesystem/ExclusiveTextFile.cs
+  s_8f17038b33b01e::t_4c03df28daf0df 18-24,27-50,55
+docs/en/README.md
+  s_8f17038b33b01e::t_92c96f4576fe68 62-63
+docs/ja/変更履歴.md
+  s_8f17038b33b01e::t_92c96f4576fe68 34
+README.md
+  s_8f17038b33b01e::t_92c96f4576fe68 63
+docs/en/process/release-notes/release-notes-v2.0.0.md
+  s_8f17038b33b01e::t_92c96f4576fe68 91
+docs/ja/プロセス/リリースノート/リリースノート-v2.0.0.md
+  s_8f17038b33b01e::t_92c96f4576fe68 91
+docs/ko/변경-로그.md
+  s_8f17038b33b01e::t_92c96f4576fe68 34
+docs/ko/프로세스/릴리스-노트/릴리스-노트-v2.0.0.md
+  s_8f17038b33b01e::t_92c96f4576fe68 91
+docs/ja/はじめに.md
+  s_8f17038b33b01e::t_92c96f4576fe68 57-58
+docs/zh-CN/变更日志.md
+  s_8f17038b33b01e::t_92c96f4576fe68 35
+addons/godot_dotnet_mcp/tools/filesystem/executor.gd
+  s_8f17038b33b01e::t_4c03df28daf0df 588,590
+docs/zh-CN/流程/发布说明/发布说明-v2.0.0.md
+  s_8f17038b33b01e::t_92c96f4576fe68 91
+tests/godot_plugin_harness_fixture/HeadlessCSharpBootstrap.cs
+  s_8f17038b33b01e::t_4c03df28daf0df 3,9-11,19-25,27-28
+  s_8f17038b33b01e::t_9bd16de8773d17 2,4,12-18,26
+docs/zh-CN/说明.md
+  s_8f17038b33b01e::t_92c96f4576fe68 62-63
+docs/en/CHANGELOG.md
+  s_8f17038b33b01e::t_92c96f4576fe68 34
+docs/ko/소개.md
+  s_8f17038b33b01e::t_92c96f4576fe68 61-62
+tests/godot_plugin_harness_fixture/tests/filesystem_tool_executor_contract_test.gd
+  s_8f17038b33b01e::t_4c03df28daf0df 383,385-389
+tests/godot_plugin_harness/Program.cs
+  s_8f17038b33b01e::t_4c03df28daf0df 400
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d96a71aa480a82aaa376aabba75621e9d752aa34",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
