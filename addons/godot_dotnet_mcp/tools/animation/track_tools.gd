@@ -125,8 +125,10 @@ func _add_key(player: AnimationPlayer, animation: Animation, args: Dictionary) -
 	var time := float(args.get("time", 0.0))
 	var key_value = args.get("value", null)
 	if animation.track_get_type(track_index) == Animation.TYPE_METHOD:
-		var method_name := str(args.get("method", ""))
-		if not method_name.is_empty():
+		var method_name = args.get("method", "")
+		if not (method_name is String or method_name is StringName):
+			return _error(tr("Method keys require a method name and an argument array."))
+		if not str(method_name).is_empty():
 			key_value = {
 				"method": method_name,
 				"args": args.get("args", [])

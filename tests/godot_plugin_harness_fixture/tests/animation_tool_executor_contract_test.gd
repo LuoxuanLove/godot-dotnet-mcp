@@ -123,6 +123,12 @@ func run_case(tree: SceneTree) -> Dictionary:
 	if not method_key_value is Dictionary or str(method_key_value.get("method", "")) != "set_visible" or method_key_value.get("args") != [true]:
 		return _failure("Animation method track key should preserve method call data.")
 	var invalid_call := {"method": "set_visible", "args": "bad"}
+	var bad_name: Dictionary = executor.execute("track", {
+		"action": "add_key", "path": "Player", "animation": "idle", "track": method_track_index,
+		"time": idle_animation.track_get_key_time(method_track_index, 0), "method": 123, "args": []
+	})
+	if bad_name.get("success", true) or idle_animation.track_get_key_count(method_track_index) != 1 or idle_animation.track_get_key_value(method_track_index, 0) != method_key_value:
+		return _failure("Numeric method names must not overwrite an existing key.")
 	for payload in [invalid_call, JSON.stringify(invalid_call), {"method": "", "args": []}]:
 		var rejected_call: Dictionary = executor.execute("track", {
 			"action": "add_key", "path": "Player", "animation": "idle", "track": method_track_index,

@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Animation tracks expose zero-based `key` indices and method `args`. Non-array arguments and empty property segments are rejected before changing an animation.
+- Animation tracks expose zero-based `key` indices and method `args`. Property tracks require a property path with no empty segments. Method keys require a nonempty method name and an argument array.
 
 - Editor logs work on first read. Activity resources omit connection_id, request_id, agent_context and scope paths, and redact failure details.
 - Project, editor, and lifecycle snapshots report the last explicit build diagnostics and whether they are available. Use `system_runtime_diagnose` with `include_compile_errors=true` for a fresh asynchronous build. Client configuration commands and desktop launch checks now yield between frames.
