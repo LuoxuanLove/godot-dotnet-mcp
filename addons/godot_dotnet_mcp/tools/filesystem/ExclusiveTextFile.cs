@@ -15,18 +15,44 @@ public partial class ExclusiveTextFile : RefCounted
             return Error.InvalidParameter;
 
         var path = ProjectSettings.GlobalizePath(projectPath);
-        var created = false;
+        return Publish(path, writer => writer.Write(content));
+    }
+
+    internal static Error Publish(string path, Action<TextWriter> write)
+    {
+        var staged = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}.tmp");
+        var ownsStage = false;
         try
         {
-            using var stream = new FileStream(path, FileMode.CreateNew, System.IO.FileAccess.Write, FileShare.None);
-            created = true;
-            using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-            writer.Write(content);
+            try
+            {
+                var options = new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = System.IO.FileAccess.Write,
+                    Share = FileShare.None
+                };
+                if (!OperatingSystem.IsWindows())
+                    options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                using (var stream = new FileStream(staged, options))
+                {
+                    ownsStage = true;
+                    using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                    write(writer);
+                }
+                File.Move(staged, path, overwrite: false);
+                ownsStage = false;
+            }
+            finally
+            {
+                if (ownsStage)
+                    File.Delete(staged);
+            }
             return Error.Ok;
         }
         catch (IOException)
         {
-            return !created && File.Exists(path) ? Error.AlreadyExists : Error.FileCantWrite;
+            return File.Exists(path) ? Error.AlreadyExists : Error.FileCantWrite;
         }
         catch (UnauthorizedAccessException)
         {

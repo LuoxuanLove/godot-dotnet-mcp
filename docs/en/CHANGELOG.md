@@ -31,7 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Control enumeration and inspection now read viewport texture dimensions without downloading pixels, avoiding repeated GPU readbacks and empty-texture errors during editor automation.
 - HTTP and SSE responses now use nonblocking writes. Slow readers can resume in order, and connections with no write progress for 30 seconds are closed.
 - Text writes, appends, and replacements now check existing files for NUL bytes beyond the first 8 KiB.
-- After installing or updating the plugin, build the Godot .NET project once. The `file_write` tool uses the compiled `ExclusiveTextFile` helper to create a new file safely. If another writer creates the file first, the tool reports a conflict and preserves its contents.
+- First writes and appends preserve files created concurrently.
 - Localized the Home health summary and active incident count, and made the language label recognize hyphenated locale codes.
 - Fixed failed initial domain reloads retaining rejected runtime instances.
 - Removed startup GitHub update-list and comparison requests, made each explicit list refresh cover both stable release/tag and development branch-commit endpoint families, and suppressed repeated unauthenticated retries while a known rate limit remains exhausted.

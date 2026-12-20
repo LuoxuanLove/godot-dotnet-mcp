@@ -397,7 +397,7 @@ internal static class Program
                     stageRoot,
                     explicitGodotPath,
                     "exported-roslyn-service-probe",
-                    ["plugin_roslyn_service_exported_runtime_contracts"],
+                    ["plugin_roslyn_service_exported_runtime_contracts", "filesystem_tool_executor_contracts"],
                     processRegistry)
                 : (Succeeded: false, ExitCode: -1, StdOut: string.Empty, StdErr: "Godot executable missing for exported PluginRoslynService probe.", TimedOut: false);
             serviceProbeStopwatch.Stop();

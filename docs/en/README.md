@@ -59,6 +59,8 @@ Then enable the plugin in `Project Settings > Plugins`.
 
 ## First use
 
+Build your Godot .NET project after installation or updates. If the project excludes `addons` from compilation, explicitly include `addons/godot_dotnet_mcp/tools/filesystem/ExclusiveTextFile.cs`. Until the helper is built, `file_write` returns `unavailable` when creating files.
+
 1. Install and enable the plugin in a Godot 4.6+ .NET project.
 2. Open `MCPDock`.
 3. Start the MCP server from `Home`.
