@@ -4,6 +4,8 @@ extends RefCounted
 const MAX_TIMEOUT_MSEC := 120000
 const MAX_READ_BYTES_PER_FRAME := 64 * 1024
 const MAX_OUTPUT_BYTES := 256 * 1024
+const FINAL_DRAIN_MSEC := 250
+const FINAL_DRAIN_FRAMES := 8
 const EXIT_CONFIRMATION_MSEC := 1000
 const MAX_ACTIVE_PROCESSES := 4
 
@@ -99,12 +101,28 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 		_active_processes.erase(pid)
 	else:
 		job.unconfirmed = true
-	# A quick child can exit between two frames with several pipe slices unread.
-	while true:
-		var before := stdout.size() + stderr.size()
+	# A descendant may keep an inherited pipe writable after the direct child exits.
+	var drain_deadline := mini(deadline, _drain_ticks() + FINAL_DRAIN_MSEC)
+	var pending_output := false
+	for frame in range(FINAL_DRAIN_FRAMES):
+		if generation != _generation or (request != null and request.expired()):
+			truncated = true
+			break
+		if _drain_ticks() >= drain_deadline:
+			var closed := _pipe_finished(process.get("stdio")) and _pipe_finished(process.get("stderr"))
+			truncated = truncated or (not closed and (frame == 0 or pending_output))
+			break
+		var before_stdout := stdout.size()
+		var before_stderr := stderr.size()
 		truncated = _read_output(process.get("stdio"), stdout) or truncated
 		truncated = _read_output(process.get("stderr"), stderr) or truncated
-		if stdout.size() + stderr.size() == before:
+		var received := stdout.size() > before_stdout or stderr.size() > before_stderr
+		var full_slice := stdout.size() - before_stdout >= MAX_READ_BYTES_PER_FRAME or stderr.size() - before_stderr >= MAX_READ_BYTES_PER_FRAME
+		pending_output = pending_output or full_slice or (frame > 0 and received) or _pipe_active(process.get("stdio")) or _pipe_active(process.get("stderr"))
+		if not received and _pipe_finished(process.get("stdio")) and _pipe_finished(process.get("stderr")):
+			break
+		if frame + 1 == FINAL_DRAIN_FRAMES:
+			truncated = truncated or pending_output
 			break
 		await tree.process_frame
 	for key in ["stdio", "stderr"]:
@@ -112,11 +130,11 @@ func run_async(executable: String, arguments: PackedStringArray, timeout_msec: i
 		if pipe is FileAccess:
 			pipe.close()
 	cancelled = generation != _generation or (request != null and request.expired())
-	var output_text := _decode_output(stdout)
+	var output_text := _decode_output(stdout, truncated)
 	if not stderr.is_empty():
 		if not output_text.is_empty():
 			output_text += "\n"
-		output_text += _decode_output(stderr)
+		output_text += _decode_output(stderr, truncated)
 	return {
 		"success": not still_running and kill_error == OK,
 		"error": tr("Process termination could not be confirmed.") if still_running or kill_error != OK else "",
@@ -178,8 +196,21 @@ func _signal_unix_group(pid: int) -> int:
 	return -1
 
 
-func _decode_output(data: PackedByteArray) -> String:
-	if data.size() == MAX_OUTPUT_BYTES:
+func _drain_ticks() -> int:
+	return Time.get_ticks_msec()
+
+
+func _pipe_active(pipe) -> bool:
+	# Godot on Windows reports CANT_READ for both a quiet pipe and a closed one.
+	return not _pipe_finished(pipe) and pipe.get_error() != ERR_FILE_CANT_READ
+
+
+func _pipe_finished(pipe) -> bool:
+	return not (pipe is FileAccess) or pipe.eof_reached() or pipe.get_error() == ERR_FILE_EOF
+
+
+func _decode_output(data: PackedByteArray, truncated: bool = false) -> String:
+	if not data.is_empty() and (truncated or data.size() == MAX_OUTPUT_BYTES):
 		var start := data.size() - 1
 		while start > 0 and (data[start] & 0xc0) == 0x80:
 			start -= 1

@@ -31,6 +31,34 @@ internal static class Program
     private static async Task<int> Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
+        if (args is ["--pipe-parent"])
+        {
+            using var writer = Process.Start(new ProcessStartInfo(Environment.ProcessPath!)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                ArgumentList = { "--pipe-writer" }
+            });
+            if (writer == null)
+                return 1;
+            await Task.Delay(250);
+            return writer.HasExited ? 1 : 0;
+        }
+        if (args is ["--pipe-writer"])
+        {
+            try
+            {
+                for (var i = 0; i < 100; i++)
+                {
+                    Console.WriteLine("inherited-output");
+                    Console.Error.WriteLine("inherited-error");
+                    await Task.Delay(20);
+                }
+            }
+            catch (IOException) { /* The runner closed its read ends. */ }
+            return 0;
+        }
 
         var repoRoot = ResolveRepoRoot();
         var allowSkipMissingGodot = args.Any(arg => string.Equals(arg, "--allow-skip-missing-godot", StringComparison.OrdinalIgnoreCase));
@@ -154,6 +182,7 @@ internal static class Program
             process.StartInfo.Environment["APPDATA"] = appDataRoot;
             process.StartInfo.Environment["LOCALAPPDATA"] = localAppDataRoot;
             process.StartInfo.Environment["GODOT_PLUGIN_HARNESS_LIST_CASES"] = listCases ? "1" : "0";
+            process.StartInfo.Environment["GODOT_PLUGIN_PIPE_FIXTURE"] = Environment.ProcessPath;
             process.StartInfo.Environment[SelectedCasesEnvVar] = string.Join(",", selectedCases);
             // Pre-set runtime environment variables for server_runtime_settings_projection test.
             // In Godot 4.3 headless mode, OS.has_environment() returns false for env vars

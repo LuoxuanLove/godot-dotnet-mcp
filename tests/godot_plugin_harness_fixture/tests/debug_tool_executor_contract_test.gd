@@ -147,6 +147,46 @@ func _assert_dotnet_build_disables_build_servers() -> String:
 	return ""
 
 
+class InheritedPipeProbe:
+	extends AsyncProcessRunner
+
+	var reads := 0
+	var late_bytes := 0
+	var cancel_request: AsyncProcessRunner.Request
+	var expire_after_slice := false
+	var continuous := false
+	var closed_before_drain := false
+
+	func _pipe_finished(pipe) -> bool:
+		return closed_before_drain or super._pipe_finished(pipe)
+
+	func _drain_ticks() -> int:
+		if closed_before_drain:
+			return 0x7fffffffffff
+		if expire_after_slice:
+			return FINAL_DRAIN_MSEC if reads >= 2 else 0
+		# Isolate the frame limit from scheduling pauses in the test runner.
+		return 0
+
+	func _read_output(pipe, output: PackedByteArray) -> bool:
+		if not is_busy():
+			reads += 1
+			if cancel_request != null:
+				cancel_request.cancelled = true
+				return false
+			if continuous:
+				output.append(65)
+				return false
+			if expire_after_slice and reads == 1:
+				output.append_array("x".repeat(MAX_READ_BYTES_PER_FRAME).to_utf8_buffer())
+				return false
+		var before := output.size()
+		var truncated := super._read_output(pipe, output)
+		if reads > 2:
+			late_bytes += output.size() - before
+		return truncated
+
+
 func _assert_process_waits_yield(tree: SceneTree) -> String:
 	var runner := AsyncProcessRunner.new()
 	var script_path := TEMP_ROOT.path_join("slow_process.gd")
@@ -165,6 +205,8 @@ func _assert_process_waits_yield(tree: SceneTree) -> String:
 	var result: Dictionary = await runner.run_async(OS.get_executable_path(), arguments, 10000)
 	if not bool(result.get("success", false)) or int(result.get("data", {}).get("exit_code", -1)) != 0:
 		return "The asynchronous process fixture must exit successfully."
+	if result.data.output_truncated:
+		return "A normal process must retain its complete diagnostic."
 	if Engine.get_process_frames() - frame_before < 2 or not str(result.get("data", {}).get("output_text", "")).contains("process-completed"):
 		return "Process waiting must keep editor frames progressing and retain process output."
 	var timeout_result: Dictionary = await runner.run_async(OS.get_executable_path(), arguments, 30)
@@ -173,6 +215,40 @@ func _assert_process_waits_yield(tree: SceneTree) -> String:
 	var pid := int(timeout_result.get("data", {}).get("pid", -1))
 	if pid > 0 and OS.is_process_running(pid):
 		return "The timed-out process must be confirmed stopped."
+	var inherited := InheritedPipeProbe.new()
+	var executable := OS.get_environment("GODOT_PLUGIN_PIPE_FIXTURE")
+	var child_args := PackedStringArray(["--pipe-parent"])
+	var drained: Dictionary = await inherited.run_async(executable, child_args, 10000)
+	if not drained.get("success", false) or drained.data.exit_code != 0 or drained.data.timed_out or inherited.is_busy():
+		return "A direct child must exit normally even when its descendant keeps writing."
+	if inherited.reads < 4 or inherited.reads > 16 or (inherited.late_bytes > 0 and not drained.data.output_truncated):
+		return "Inherited pipes must reach the post-exit drain budget: %s" % inherited.reads
+	if not drained.data.output_text.contains("inherited-output") or not drained.data.output_text.contains("inherited-error"):
+		return "The fixture must inherit and write to both pipes."
+	var stopped := InheritedPipeProbe.new()
+	stopped.cancel_request = AsyncProcessRunner.Request.new()
+	var interrupted: Dictionary = await stopped.run_async(executable, child_args, 10000, stopped.cancel_request)
+	if not interrupted.data.cancelled or not interrupted.data.output_truncated or interrupted.data.exit_code != -1 or stopped.reads != 2:
+		return "A cancellation during final drain must stop after the current slice."
+	var continuous := InheritedPipeProbe.new()
+	continuous.continuous = true
+	var capped: Dictionary = await continuous.run_async(executable, child_args, 10000)
+	if continuous.reads != 16 or not capped.data.output_truncated:
+		return "A fixed clock must still stop continuous output after eight read pairs."
+	var expiring := InheritedPipeProbe.new()
+	expiring.expire_after_slice = true
+	var expired: Dictionary = await expiring.run_async(executable, child_args, 10000)
+	if expiring.reads != 2 or not expired.data.output_truncated or expired.data.timed_out:
+		return "A full slice at the drain deadline must report incomplete output."
+	var closed := InheritedPipeProbe.new()
+	closed.closed_before_drain = true
+	var complete: Dictionary = await closed.run_async(OS.get_executable_path(), arguments, 10000)
+	if closed.reads != 0 or complete.data.output_truncated or complete.data.timed_out:
+		return "Confirmed EOF before the first drain slice must preserve complete output."
+	var prefix := "diagnostic".to_utf8_buffer()
+	prefix.append_array(PackedByteArray([0xe7, 0x8c]))
+	if runner._decode_output(prefix, true) != "diagnostic":
+		return "Truncation must retain the valid UTF-8 prefix."
 	_cancel_runner_after_frame.call_deferred(tree, runner)
 	var cancelled_result: Dictionary = await runner.run_async(OS.get_executable_path(), arguments, 10000)
 	if not bool(cancelled_result.get("data", {}).get("cancelled", false)) or bool(cancelled_result.get("data", {}).get("still_running", true)):
