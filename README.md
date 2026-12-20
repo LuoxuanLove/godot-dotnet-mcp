@@ -39,6 +39,8 @@ If your work mostly happens in the Godot editor and the game runtime, not just i
 
 ## Installation
 
+After either installation method, build the Godot .NET project before creating files with `file_write`. See **First Use** for projects with custom compile items.
+
 ### From the Godot Asset Library
 
 1. Open your project in Godot.

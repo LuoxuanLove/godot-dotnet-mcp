@@ -585,9 +585,9 @@ func _write_validated_text(path: String, content: String, validation: Dictionary
 	else:
 		write_error = _create_text(path, content)
 	if write_error == ERR_UNAVAILABLE:
-		return _error(tr("Build the Godot .NET project to enable exclusive file creation."), {"code": "unavailable"})
+		return _creation_error("unavailable", tr("Build the Godot .NET project to enable exclusive file creation."))
 	if write_error == ERR_ALREADY_EXISTS:
-		return _error(tr("File changed before writing: %s") % path, {"code": "file_conflict"})
+		return _creation_error("file_conflict", tr("File changed before writing: %s") % path)
 	if write_error != OK:
 		return _error(tr("Cannot write file: %s") % path)
 
@@ -600,6 +600,12 @@ func _write_validated_text(path: String, content: String, validation: Dictionary
 		"path": path,
 		"size": content.length()
 	}, tr("File written"))
+
+
+func _creation_error(code: String, message: String) -> Dictionary:
+	var result := _error(message, {"code": code})
+	result["error_code"] = code
+	return result
 
 
 func _create_text(path: String, content: String) -> Error:

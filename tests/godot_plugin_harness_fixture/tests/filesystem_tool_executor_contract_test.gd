@@ -380,11 +380,14 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	for action in ["write", "append"]:
 		var missing := TEMP_ROOT.path_join("race-" + action + ".txt")
 		var raced: Dictionary = SwitchBeforeAppend.new().execute("file_write", {"action": action, "path": missing, "content": "!"})
-		if raced.get("success", true) or raced.get("data", {}).get("code") != "file_conflict" or FileAccess.get_file_as_string(missing) != "competing writer":
+		if raced.get("success", true) or raced.get("error_code") != "file_conflict" or raced.get("data", {}).get("code") != "file_conflict" or FileAccess.get_file_as_string(missing) != "competing writer":
 			return _failure("Exclusive creation must preserve a competing " + action + " target.")
 	var fault = load("res://HeadlessCSharpBootstrap.cs").new()
 	var recovered: bool = fault.VerifyFailedPublication(TEMP_ROOT.path_join("failed-publication.txt"))
+	var permissions: bool = fault.MatchesCreationMode(file_write_path) and fault.MatchesCreationMode(append_path)
 	fault.free()
+	if not permissions:
+		return _failure("New files must follow the same creation mode as an ordinary project file.")
 	if not recovered:
 		return _failure("A failed staged write must leave the new path available for a clean retry.")
 	var switched: Dictionary = SwitchBeforeAppend.new().execute("file_write", {"action": "append", "path": append_path, "content": "!"})

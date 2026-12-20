@@ -32,8 +32,6 @@ public partial class ExclusiveTextFile : RefCounted
                     Access = System.IO.FileAccess.Write,
                     Share = FileShare.None
                 };
-                if (!OperatingSystem.IsWindows())
-                    options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
                 using (var stream = new FileStream(staged, options))
                 {
                     ownsStage = true;

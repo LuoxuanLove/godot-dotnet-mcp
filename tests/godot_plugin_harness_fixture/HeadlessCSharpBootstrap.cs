@@ -13,7 +13,7 @@ public partial class HeadlessCSharpBootstrap : Node
         var type = GetType().Assembly.GetType("GodotDotnetMcp.Filesystem.ExclusiveTextFile");
         var publish = type?.GetMethod("Publish", BindingFlags.Static | BindingFlags.NonPublic);
         if (publish == null)
-            return false;
+            throw new MissingMethodException("GodotDotnetMcp.Filesystem.ExclusiveTextFile", "Publish");
         Error Publish(Action<TextWriter> write) => (Error)publish.Invoke(null, new object[] { path, write })!;
         var result = Publish(writer =>
         {
@@ -25,5 +25,15 @@ public partial class HeadlessCSharpBootstrap : Node
             return false;
         return Publish(writer => writer.Write("retry")) == Error.Ok
             && File.ReadAllText(path) == "retry";
+    }
+
+    public bool MatchesCreationMode(string projectPath)
+    {
+        if (OperatingSystem.IsWindows())
+            return true;
+        var path = ProjectSettings.GlobalizePath(projectPath);
+        var control = path + ".control";
+        using (File.Open(control, FileMode.CreateNew)) { }
+        return File.GetUnixFileMode(control) == File.GetUnixFileMode(path);
     }
 }
