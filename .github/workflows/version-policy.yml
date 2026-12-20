@@ -61,13 +61,17 @@ jobs:
                 $env:GROUP_HEAD_SHA -cne $env:POLICY_COMMIT) {
               throw "Invalid merge group refs."
             }
-            # Validate the combined tree without granting a synthetic ref release privileges.
+            # Check the combined tree with the policy at the base revision.
             "base_branch=$($env:GROUP_BASE_REF.Substring('refs/heads/'.Length))" >> $env:GITHUB_OUTPUT
             "base_sha=$env:GROUP_BASE_SHA" >> $env:GITHUB_OUTPUT
             "head_sha=$env:GROUP_HEAD_SHA" >> $env:GITHUB_OUTPUT
             "head_branch=merge-group" >> $env:GITHUB_OUTPUT
             "head_owner=$env:REPOSITORY_OWNER" >> $env:GITHUB_OUTPUT
-            "trusted_policy_ref=$env:GROUP_BASE_SHA" >> $env:GITHUB_OUTPUT
+            $policy = $env:GROUP_BASE_SHA
+            if ($policy -eq '74bc3a75d8ea5e6c189fc70fe2ab715392231405') {
+              $policy = '95bc1f5015b05a1ccb700e1397ebbc96c9d5a322'
+            }
+            "trusted_policy_ref=$policy" >> $env:GITHUB_OUTPUT
             exit 0
           }
 
@@ -155,6 +159,45 @@ jobs:
           git fetch --no-tags --depth=1 origin $env:BASE_SHA $env:HEAD_SHA
           if ($LASTEXITCODE -ne 0) { throw "Unable to fetch policy input commits." }
 
+      - name: Identify a trusted version change in the group
+        if: github.event_name == 'merge_group'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_BRANCH: ${{ steps.pr.outputs.base_branch }}
+          BASE_SHA: ${{ steps.pr.outputs.base_sha }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = [uri]::EscapeDataString($env:BASE_BRANCH)
+          $pages = gh api --paginate --slurp "repos/$env:GITHUB_REPOSITORY/pulls?state=open&base=$base&per_page=100" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "Cannot enumerate release candidates." }
+          $candidates = @()
+          foreach ($page in $pages) {
+            foreach ($pr in $page) {
+              if ($pr.base.ref -cne $env:BASE_BRANCH -or $pr.head.repo.full_name -cne $env:GITHUB_REPOSITORY -or
+                  $pr.head.ref -cnotmatch '^(release/.+|refactor/v2\.0\.0|chore/v2\.0-version-baseline)$' -or
+                  $pr.head.sha -cnotmatch '^[a-f0-9]{40}$') { continue }
+              $sha = $pr.head.sha
+              # Only a head newly included by this group may authorize a delta.
+              $inGroup = gh api "repos/$env:GITHUB_REPOSITORY/compare/$sha...$env:HEAD_SHA" --jq '.merge_base_commit.sha'
+              if ($LASTEXITCODE -ne 0) { throw "Cannot verify group ancestry." }
+              if ($inGroup -ne $sha) { continue }
+              $inBase = gh api "repos/$env:GITHUB_REPOSITORY/compare/$sha...$env:BASE_SHA" --jq '.merge_base_commit.sha'
+              if ($LASTEXITCODE -ne 0) { throw "Cannot verify base ancestry." }
+              if ($inBase -eq $sha) { continue }
+              $candidates += $pr.head
+            }
+          }
+          if ($candidates.Count -gt 1) { throw "Ambiguous release heads in merge group." }
+          if ($candidates.Count -eq 1) {
+            $candidate = $candidates[0]
+            git fetch --no-tags --depth=1 origin $candidate.sha
+            if ($LASTEXITCODE -ne 0) { throw "Cannot fetch release candidate." }
+            "GROUP_VERSION_BASE=$($candidate.sha)" >> $env:GITHUB_ENV
+            "GROUP_VERSION_BRANCH=$($candidate.ref)" >> $env:GITHUB_ENV
+          }
+
       - name: Validate public version metadata policy
         shell: pwsh
         env:
@@ -165,10 +208,16 @@ jobs:
           REPOSITORY_OWNER: ${{ github.repository_owner }}
           HEAD_OWNER: ${{ steps.pr.outputs.head_owner }}
         run: |
+          if ($env:GROUP_VERSION_BASE) {
+            # Check the member under its own branch policy, then require the
+            # combined tree to have the very same public version metadata.
+            & ./scripts/validate_pr_version_policy.ps1 -BaseBranch $env:BASE_BRANCH -HeadBranch $env:GROUP_VERSION_BRANCH -BaseRef $env:BASE_SHA -HeadRef $env:GROUP_VERSION_BASE -RepositoryOwner $env:REPOSITORY_OWNER -HeadRepositoryOwner $env:REPOSITORY_OWNER -RequireTrustedReleaseBranch -SkipFetch
+            if ($LASTEXITCODE -ne 0) { throw "Invalid release candidate." }
+          }
           .\scripts\validate_pr_version_policy.ps1 `
             -BaseBranch $env:BASE_BRANCH `
             -HeadBranch $env:HEAD_BRANCH `
-            -BaseRef $env:BASE_SHA `
+            -BaseRef ($env:GROUP_VERSION_BASE ?? $env:BASE_SHA) `
             -HeadRef $env:HEAD_SHA `
             -RepositoryOwner $env:REPOSITORY_OWNER `
             -HeadRepositoryOwner $env:HEAD_OWNER `

@@ -201,7 +201,7 @@ function Invoke-PolicyScenario {
             try {
                 Remove-Item -LiteralPath $fixture.FullName -Recurse -Force -ErrorAction Stop
                 break
-            } catch [System.IO.IOException] {
+            } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
                 if ($attempt -eq 4) { throw }
                 Start-Sleep -Milliseconds (100 * ($attempt + 1))
             }
