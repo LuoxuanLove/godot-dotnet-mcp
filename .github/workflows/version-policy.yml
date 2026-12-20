@@ -72,7 +72,12 @@ jobs:
             if ($LASTEXITCODE -ne 0 -or $validator -cnotmatch '^[0-9a-f]{40}$') { throw "Cannot resolve base version policy." }
             # The legacy validator only recognizes the pre-v2 bridge path.
             if ($validator -ceq '03aa132a11c3b546d5214bd642f0db8a9b88b1f4') {
-              $policy = '95bc1f5015b05a1ccb700e1397ebbc96c9d5a322'
+              $layout = gh api "repos/$env:REPOSITORY/contents/addons/godot_dotnet_mcp?ref=$env:GROUP_HEAD_SHA" --jq '.[].name'
+              if ($LASTEXITCODE -ne 0) { throw "Cannot resolve merge group layout." }
+              if ($layout -ccontains '.dotnet_bridge') {
+                $policy = '95bc1f5015b05a1ccb700e1397ebbc96c9d5a322'
+                "LEGACY_GROUP_BASE=$env:GROUP_BASE_SHA" >> $env:GITHUB_ENV
+              }
             }
             "trusted_policy_ref=$policy" >> $env:GITHUB_OUTPUT
             exit 0
@@ -172,11 +177,22 @@ jobs:
           HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
         run: |
           $ErrorActionPreference = 'Stop'
+          if ($env:LEGACY_GROUP_BASE) {
+            $legacyPolicy = Join-Path $env:RUNNER_TEMP 'trusted-legacy-version.ps1'
+            git show "$($env:LEGACY_GROUP_BASE):scripts/validate_pr_version_policy.ps1" | Set-Content -LiteralPath $legacyPolicy -Encoding utf8
+            if ($LASTEXITCODE -ne 0) { throw "Cannot load the legacy base policy." }
+          }
           # Ordinary groups require no branch exception, even if several
           # release branches are queued. Only a metadata delta needs attribution.
           function Test-VersionDelta([string]$Commit) {
+            $scriptPath = './scripts/validate_pr_version_policy.ps1'
+            if ($env:LEGACY_GROUP_BASE) {
+              $layout = git ls-tree --name-only $Commit -- addons/godot_dotnet_mcp/.dotnet_bridge
+              if ($LASTEXITCODE -ne 0) { throw "Cannot inspect member layout." }
+              if (-not $layout) { $scriptPath = $legacyPolicy }
+            }
             try {
-              & ./scripts/validate_pr_version_policy.ps1 -BaseBranch $env:BASE_BRANCH -HeadBranch merge-group -BaseRef $env:BASE_SHA -HeadRef $Commit -SkipFetch | Out-Host
+              & $scriptPath -RepositoryRoot $PWD.Path -BaseBranch $env:BASE_BRANCH -HeadBranch merge-group -BaseRef $env:BASE_SHA -HeadRef $Commit -SkipFetch | Out-Host
               if ($LASTEXITCODE -ne 0) { throw "Unexpected version policy failure." }
               return $false
             } catch {
