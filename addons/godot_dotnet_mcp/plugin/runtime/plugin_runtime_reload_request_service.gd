@@ -3,6 +3,13 @@ extends RefCounted
 class_name PluginRuntimeReloadRequestService
 
 
+func _reload_succeeded(status) -> bool:
+	if not status is Dictionary or status.is_empty() or status.get("success", true) != true:
+		return false
+	var failures = status.get("failed_domains")
+	return failures is Array and failures.is_empty()
+
+
 func request_reload(domain_id: String, reason: String = "manual", server_controller = null) -> Dictionary:
 	if server_controller == null:
 		return {"success": false, "error": "Server runtime controller is unavailable"}
@@ -12,7 +19,7 @@ func request_reload(domain_id: String, reason: String = "manual", server_control
 		return {"success": false, "error": "Server runtime controller does not support domain reload requests"}
 	var status = server_controller.reload_domain(domain_id)
 	return {
-		"success": (status.get("failed_domains", []) as Array).is_empty(),
+		"success": _reload_succeeded(status),
 		"mode": "domain",
 		"domain": domain_id,
 		"reason": reason,
@@ -29,7 +36,7 @@ func request_reload_by_script(script_path: String, reason: String = "manual", se
 		return {"success": false, "error": "Server runtime controller does not support script reload requests"}
 	var status = server_controller.request_reload_by_script(script_path, reason)
 	return {
-		"success": bool(status.get("success", false)),
+		"success": status is Dictionary and status.get("success", false) == true,
 		"mode": "script",
 		"script_path": script_path,
 		"reason": reason,
@@ -44,7 +51,7 @@ func request_reload_all(reason: String = "manual", server_controller = null) -> 
 		return {"success": false, "error": "Server runtime controller does not support full reload requests"}
 	var status = server_controller.reload_all_domains()
 	return {
-		"success": (status.get("failed_domains", []) as Array).is_empty(),
+		"success": _reload_succeeded(status),
 		"mode": "all",
 		"reason": reason,
 		"status": status

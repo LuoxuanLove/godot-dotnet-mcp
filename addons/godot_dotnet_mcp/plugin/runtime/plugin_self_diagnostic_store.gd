@@ -338,6 +338,8 @@ static func get_health_snapshot(snapshot: Dictionary = {}, limit: int = 3) -> Di
 		"server": (snapshot.get("server", {}) if snapshot.get("server", {}) is Dictionary else {}).duplicate(true),
 		"dock": (snapshot.get("dock", {}) if snapshot.get("dock", {}) is Dictionary else {}).duplicate(true),
 		"tool_loader": (tool_loader if tool_loader is Dictionary else {}).duplicate(true),
+		"idle_process": (snapshot.idle_process if snapshot.get("idle_process") is Dictionary else {}).duplicate(true),
+		"user_tool_watch": (snapshot.user_tool_watch if snapshot.get("user_tool_watch") is Dictionary else {}).duplicate(true),
 		"freshness": (freshness if freshness is Dictionary else {}).duplicate(true),
 		"recent_incidents": recent_incidents
 	}

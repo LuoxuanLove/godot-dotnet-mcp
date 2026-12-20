@@ -5,15 +5,17 @@ class_name ToolLoaderDiagnosticsService
 const PluginSelfDiagnosticStore = preload("res://addons/godot_dotnet_mcp/plugin/runtime/plugin_self_diagnostic_store.gd")
 
 var _load_errors: Array[Dictionary] = []
+var _synced_error_count := 0
 var _reload_status: Dictionary = {}
 
 
 func clear_load_errors() -> void:
 	_load_errors.clear()
+	_synced_error_count = 0
 
 
 func replace_load_errors(load_errors: Array) -> void:
-	_load_errors.clear()
+	clear_load_errors()
 	for error_info in load_errors:
 		if error_info is Dictionary:
 			_load_errors.append((error_info as Dictionary).duplicate(true))
@@ -43,10 +45,9 @@ func record_load_error(category: String, path: String, message: String, phase: S
 
 
 func sync_load_error_incidents(phase: String) -> void:
-	for error_info in _load_errors:
-		if not (error_info is Dictionary):
-			continue
-		var info := error_info as Dictionary
+	while _synced_error_count < _load_errors.size():
+		var info := _load_errors[_synced_error_count]
+		_synced_error_count += 1
 		PluginSelfDiagnosticStore.record_incident(
 			"error",
 			"tool_load_error",

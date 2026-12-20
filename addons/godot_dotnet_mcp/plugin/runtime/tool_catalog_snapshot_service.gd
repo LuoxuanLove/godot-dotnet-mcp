@@ -16,7 +16,7 @@ static func build_snapshot(loader, overrides: Dictionary = {}) -> Dictionary:
 	var all_tools_by_category := _filter_removed_tools_by_category(loader, tools_by_category_source if tools_by_category_source is Dictionary else {})
 	var exposed_source = overrides.get("exposed_tools", loader.get_exposed_tool_definitions())
 	var exposed_tools := _filter_removed_tools(loader, exposed_source if exposed_source is Array else [])
-	if exposed_tools.is_empty() and not overrides.has("exposed_tools"):
+	if exposed_tools.is_empty() and not overrides.has("exposed_tools") and overrides.get("derive_exposed_tools", true):
 		exposed_tools = _derive_exposed_tools_from_categories(loader, all_tools_by_category, catalog_manifest)
 	var visible_tools := exposed_tools.duplicate(true)
 	if overrides.has("visible_tools"):

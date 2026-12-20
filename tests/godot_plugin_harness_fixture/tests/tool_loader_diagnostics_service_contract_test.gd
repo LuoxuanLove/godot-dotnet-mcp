@@ -36,13 +36,24 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		{"category": "user", "message": "Bad user", "path": "res://user.gd", "source": "user"}
 	])
 	service.sync_load_error_incidents("sync_phase")
+	service.sync_load_error_incidents("sync_phase")
 	health = PluginSelfDiagnosticStore.get_health_snapshot({})
+	for entry in health.recent_incidents:
+		if entry.get("occurrence_count") != 1:
+			return _failure("Syncing the same errors twice must preserve occurrence counts.")
 	if not _has_incident(health, "tool_domain_load_failed", "sync_phase", "builtin"):
 		return _failure("Diagnostics service should sync dictionary load errors.")
 	if not _has_incident(health, "tool_domain_load_failed", "sync_phase", "user"):
 		return _failure("Diagnostics service should preserve load error source/category context.")
 	if _count_incidents(health, "tool_domain_load_failed") != 2:
 		return _failure("Diagnostics service should ignore non-dictionary load error entries.")
+	service.record_load_error("builtin", "res://builtin.gd", "Bad built-in", "sync_phase")
+	var repeated := false
+	for entry in PluginSelfDiagnosticStore.get_health_snapshot({}).recent_incidents:
+		if entry.get("occurrence_count") == 2:
+			repeated = true
+	if not repeated:
+		return _failure("A real repeated load failure must increment the occurrence count.")
 
 	PluginSelfDiagnosticStore.clear()
 	service.record_reload_incident(
