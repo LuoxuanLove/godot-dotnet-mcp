@@ -1,0 +1,37 @@
+addons/godot_dotnet_mcp/tools/filesystem/executor.gd
+  s_8f17038b33b01e::t_c8056eabeb230d 588,590,605-608
+  s_8f17038b33b01e::t_8931e6d8ed8934 609-610
+docs/ja/はじめに.md
+  s_8f17038b33b01e::t_c8056eabeb230d 36-37
+docs/zh-CN/说明.md
+  s_8f17038b33b01e::t_c8056eabeb230d 41-42
+README.md
+  s_8f17038b33b01e::t_c8056eabeb230d 42-43
+tests/godot_plugin_harness/Program.cs
+  s_8f17038b33b01e::t_c8056eabeb230d 400,405-410,422-423,458-462
+tests/godot_plugin_harness_fixture/HeadlessCSharpBootstrap.cs
+  s_8f17038b33b01e::t_c8056eabeb230d 16,29-37
+  s_8f17038b33b01e::t_852a575608c8bc 38
+docs/ko/소개.md
+  s_8f17038b33b01e::t_c8056eabeb230d 40-41
+docs/en/README.md
+  s_8f17038b33b01e::t_c8056eabeb230d 41-42
+tests/godot_plugin_harness_fixture/tests/filesystem_tool_executor_contract_test.gd
+  s_8f17038b33b01e::t_c8056eabeb230d 383,387,389-390
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2cae6ebce18150a9413b422e0faee339588000a9",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
