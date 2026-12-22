@@ -7,6 +7,7 @@ const PluginSelfDiagnosticStore = preload("res://addons/godot_dotnet_mcp/plugin/
 var _load_errors: Array[Dictionary] = []
 var _reported_errors: Dictionary = {}
 var _pending_errors: Array[Dictionary] = []
+var _store_generation := PluginSelfDiagnosticStore.clear_generation
 var _reload_status: Dictionary = {}
 
 
@@ -57,6 +58,10 @@ func record_load_error(category: String, path: String, message: String, phase: S
 
 
 func sync_load_error_incidents(phase: String) -> void:
+	if _store_generation != PluginSelfDiagnosticStore.clear_generation:
+		_store_generation = PluginSelfDiagnosticStore.clear_generation
+		_reported_errors.clear()
+		_pending_errors = _load_errors.duplicate()
 	var pending := _pending_errors
 	_pending_errors = []
 	for info in pending:

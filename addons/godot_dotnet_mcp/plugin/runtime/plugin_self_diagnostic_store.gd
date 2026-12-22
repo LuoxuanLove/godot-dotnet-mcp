@@ -26,9 +26,11 @@ static var _operations: Array[Dictionary] = []
 static var _incident_index_by_dedupe_key: Dictionary = {}
 static var _next_incident_id := 1
 static var _next_operation_id := 1
+static var clear_generation := 0
 
 
 static func clear() -> void:
+	clear_generation += 1
 	_incidents.clear()
 	_operations.clear()
 	_incident_index_by_dedupe_key.clear()

@@ -55,6 +55,14 @@ func run_case(_tree: SceneTree) -> Dictionary:
 			repeated = true
 	if not repeated:
 		return _failure("A real repeated load failure must increment the occurrence count.")
+	var diagnostics := preload("res://addons/godot_dotnet_mcp/plugin/runtime/plugin_self_diagnostics_service.gd").new()
+	diagnostics.build_clear_response()
+	service.replace_load_errors([{"category": "builtin", "message": "Bad built-in", "path": "res://builtin.gd"}])
+	service.sync_load_error_incidents("sync_phase")
+	service.sync_load_error_incidents("sync_phase")
+	health = PluginSelfDiagnosticStore.get_health_snapshot({})
+	if health.recent_incidents.size() != 1 or health.recent_incidents[0].occurrence_count != 1:
+		return _failure("Refreshing after a diagnostics clear must report the active error once.")
 
 	PluginSelfDiagnosticStore.clear()
 	service.record_reload_incident(
