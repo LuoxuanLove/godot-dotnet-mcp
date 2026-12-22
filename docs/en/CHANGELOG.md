@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Editor logs work on first read. Activity resources omit connection_id, request_id, agent_context and scope paths, and redact failure details.
 - Project, editor, and lifecycle snapshots report the last explicit build diagnostics and whether they are available. Use `system_runtime_diagnose` with `include_compile_errors=true` for a fresh asynchronous build. Client configuration commands and desktop launch checks now yield between frames.
 - Improved the Dock with native compact page navigation, stacked narrow Home forms, persistent keyboard-accessible config copy, keyboard catalog actions, and theme-aware scaled Tools styling.
+- User-tool monitoring now enumerates directory entries across editor frames, including wide directories.
 - Editor screen switching now checks dock visibility on Godot 4.8 and reports an unknown current screen when several main docks are visible.
 - Simplified the Settings layout into compact general and update cards, removed redundant update-policy and repository text, moved the Development branch selector above the update actions, and now show stable and development version histories together in side-by-side panels on wide Docks (stacked on narrow Docks) instead of hiding one channel behind navigation controls.
 - Added a four-language Dock UI style guide covering information hierarchy, spacing, editor-native theme use, action priority, responsive behavior, accessibility, localization, and acceptance checks for every page.

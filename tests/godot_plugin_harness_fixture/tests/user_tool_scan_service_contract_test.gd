@@ -15,7 +15,7 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("UserToolScanService should expose explicit incremental scan steps.")
 	if source.find("func get_status() -> Dictionary:") == -1:
 		return _failure("UserToolScanService should expose lightweight status snapshots for diagnostics.")
-	var last_error_reset_index := source.find("_last_error = \"\"")
+	var last_error_reset_index := source.find("reset()", source.find("func begin_scan()"))
 	var root_job_index := source.find("_scan_stack = [_make_scan_directory_job(_root_dir)]")
 	if last_error_reset_index == -1 or root_job_index == -1 or last_error_reset_index > root_job_index:
 		return _failure("UserToolScanService should clear stale errors before creating the root scan job so open failures remain visible.")
@@ -34,6 +34,13 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		file.close()
 
 	var service = UserToolScanService.new()
+	service.configure(SCAN_ROOT, 1)
+	var one: Dictionary = service.begin_scan()
+	if one.complete or one.entries_processed > 1 or service._scan_stack.is_empty() or not service._scan_stack[0].get("dir") is DirAccess:
+		return _failure("A single step must leave a live cursor instead of enumerating all siblings.")
+	service.reset()
+	if service.is_scan_in_progress() or not service._scan_stack.is_empty():
+		return _failure("Cancelling a scan must release all directory cursors.")
 	service.configure(SCAN_ROOT, 16)
 	var first_result: Dictionary = service.begin_scan()
 	var first_status: Dictionary = service.get_status()
