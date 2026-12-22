@@ -51,6 +51,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Internal
 
+- Combined headless tests release audio playbacks and debug buffer references before checking for exit leaks.
+
 - PR checks load the field validator from the target revision. Merge queues check combined version metadata against the queue base.
 
 - Fixed Windows PowerShell 5.1 misreading localized changelog paths during release validation.

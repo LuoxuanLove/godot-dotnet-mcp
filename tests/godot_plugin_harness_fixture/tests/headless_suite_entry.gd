@@ -1,6 +1,5 @@
 extends Node
 
-const MCPDebugBuffer = preload("res://addons/godot_dotnet_mcp/tools/mcp_debug_buffer.gd")
 const HeadlessCaseSupport = preload("res://tests/headless_case_support.gd")
 const ListCasesEnvVar := "GODOT_PLUGIN_HARNESS_LIST_CASES"
 const OnlyCaseEnvVar := "GODOT_PLUGIN_HARNESS_ONLY_CASE"
@@ -186,6 +185,9 @@ func _is_runnable_status(status: String) -> bool:
 
 
 func _suite_final_cleanup() -> void:
-	MCPDebugBuffer.clear()
+	# Release the script before the final frames so its static regexes can unload.
+	var buffer = load("res://addons/godot_dotnet_mcp/tools/mcp_debug_buffer.gd")
+	buffer.clear()
+	buffer = null
 	await get_tree().process_frame
 	await get_tree().process_frame
