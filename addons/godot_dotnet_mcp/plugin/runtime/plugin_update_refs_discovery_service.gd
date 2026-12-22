@@ -3,6 +3,26 @@ extends RefCounted
 class_name PluginUpdateRefsDiscoveryService
 
 
+# Append-only storage shared by successive snapshots of the same head.
+# Each entry stores its own prefix length so older snapshots remain stable.
+class HistoryBuffer:
+	var commits: Array[String] = []
+	var seen := {}
+
+	func add(sha: String) -> void:
+		var value := sha.strip_edges()
+		if not value.is_empty() and not seen.has(value):
+			seen[value] = true
+			commits.append(value)
+
+
+func _history_commits(entry: Dictionary) -> Array[String]:
+	var buffer = entry.get("_buffer")
+	if buffer is HistoryBuffer:
+		return buffer.commits.slice(0, int(entry._length))
+	return to_string_array(entry.get("commits", []))
+
+
 func parse_refs_json_array(body: PackedByteArray) -> Dictionary:
 	var json := JSON.new()
 	var parse_error := json.parse(body.get_string_from_utf8())
@@ -132,7 +152,7 @@ func begin_commit_history(pending: Dictionary, head_commit: String, reset: bool 
 	if normalized_head.is_empty():
 		return pending.duplicate(true)
 	var next_pending := pending.duplicate(true)
-	var histories := duplicate_commit_histories(next_pending.get("commit_histories", {}))
+	var histories := _pending_histories(next_pending)
 	if reset or not histories.has(normalized_head):
 		histories[normalized_head] = {
 			"head_commit": normalized_head,
@@ -151,17 +171,20 @@ func append_commit_history(pending: Dictionary, head_commit: String, items: Arra
 	if normalized_head.is_empty():
 		return pending.duplicate(true)
 	var next_pending := begin_commit_history(pending, normalized_head)
-	var histories := duplicate_commit_histories(next_pending.get("commit_histories", {}))
-	var entry: Dictionary = histories.get(normalized_head, {})
-	var commits := to_string_array(entry.get("commits", []))
+	var entry: Dictionary = next_pending.commit_histories[normalized_head]
+	var buffer = entry.get("_buffer")
+	if not buffer is HistoryBuffer or entry.get("_length") != buffer.commits.size():
+		# A cached entry or a fork from an older snapshot gets its own index.
+		buffer = HistoryBuffer.new()
+		for sha in _history_commits(entry):
+			buffer.add(sha)
+		entry.erase("commits")
+		entry["_buffer"] = buffer
 	for item in items:
 		if not (item is Dictionary):
 			continue
-		append_unique_ref(commits, str((item as Dictionary).get("sha", "")))
-	entry["head_commit"] = normalized_head
-	entry["commits"] = commits
-	histories[normalized_head] = entry
-	next_pending["commit_histories"] = histories
+		buffer.add(str(item.get("sha", "")))
+	entry["_length"] = buffer.commits.size()
 	return next_pending
 
 
@@ -170,8 +193,11 @@ func finish_commit_history(pending: Dictionary, head_commit: String, complete: b
 	if normalized_head.is_empty():
 		return pending.duplicate(true)
 	var next_pending := begin_commit_history(pending, normalized_head)
-	var histories := duplicate_commit_histories(next_pending.get("commit_histories", {}))
+	var histories := _pending_histories(next_pending)
 	var entry: Dictionary = histories.get(normalized_head, {})
+	entry["commits"] = _history_commits(entry)
+	entry.erase("_buffer")
+	entry.erase("_length")
 	entry["head_commit"] = normalized_head
 	entry["complete"] = complete
 	entry["done"] = true
@@ -197,7 +223,9 @@ func get_commit_history_pages(pending: Dictionary, head_commit: String) -> int:
 func increment_commit_history_page(pending: Dictionary, head_commit: String) -> Dictionary:
 	var normalized_head := head_commit.strip_edges()
 	var next_pending := begin_commit_history(pending, normalized_head)
-	var histories := duplicate_commit_histories(next_pending.get("commit_histories", {}))
+	if normalized_head.is_empty():
+		return next_pending
+	var histories := _pending_histories(next_pending)
 	var entry: Dictionary = histories.get(normalized_head, {})
 	entry["pages"] = get_commit_history_pages(next_pending, normalized_head) + 1
 	histories[normalized_head] = entry
@@ -205,8 +233,20 @@ func increment_commit_history_page(pending: Dictionary, head_commit: String) -> 
 	return next_pending
 
 
+func _pending_histories(pending: Dictionary) -> Dictionary:
+	var raw = pending.get("commit_histories")
+	if not raw is Dictionary:
+		return {}
+	var histories := {}
+	for key in raw:
+		var head := str(key).strip_edges()
+		if not head.is_empty() and raw[key] is Dictionary:
+			histories[head] = raw[key]
+	return histories
+
+
 func are_commit_histories_done(pending: Dictionary) -> bool:
-	var histories := duplicate_commit_histories(pending.get("commit_histories", {}))
+	var histories := _pending_histories(pending)
 	if histories.is_empty():
 		return true
 	for entry in histories.values():
@@ -227,7 +267,7 @@ func duplicate_commit_histories(raw_histories) -> Dictionary:
 		var entry := raw_entry as Dictionary
 		histories[head_commit] = {
 			"head_commit": str(entry.get("head_commit", head_commit)).strip_edges(),
-			"commits": to_string_array(entry.get("commits", [])),
+			"commits": _history_commits(entry),
 			"complete": bool(entry.get("complete", false)),
 			"done": bool(entry.get("done", false)),
 			"pages": maxi(1, int(entry.get("pages", 1))),
@@ -268,8 +308,12 @@ func to_string_array(values) -> Array[String]:
 	var result: Array[String] = []
 	if not (values is Array):
 		return result
+	var seen := {}
 	for value in values:
-		append_unique_ref(result, str(value))
+		var normalized := str(value).strip_edges()
+		if not normalized.is_empty() and not seen.has(normalized):
+			seen[normalized] = true
+			result.append(normalized)
 	return result
 
 
@@ -428,7 +472,7 @@ func get_waiting_kinds(pending: Dictionary) -> Array[String]:
 	for kind in ["branches", "releases", "tags", "branch_commits"]:
 		if not is_kind_done(pending, kind):
 			waiting.append(kind)
-	for raw_head in duplicate_commit_histories(pending.get("commit_histories", {})).keys():
+	for raw_head in _pending_histories(pending):
 		var head_commit := str(raw_head)
 		if not is_kind_done(pending, "commit_history:%s" % head_commit):
 			waiting.append("commit_history:%s" % head_commit)
@@ -448,7 +492,7 @@ func is_kind_done(pending: Dictionary, kind: String) -> bool:
 		_:
 			if kind.begins_with("commit_history:"):
 				var head_commit := kind.trim_prefix("commit_history:").strip_edges()
-				var entry = duplicate_commit_histories(pending.get("commit_histories", {})).get(head_commit, {})
+				var entry = _pending_histories(pending).get(head_commit, {})
 				return entry is Dictionary and bool((entry as Dictionary).get("done", false))
 			return false
 
