@@ -248,6 +248,25 @@ func _assert_stdio_framing_guards(stdio_server) -> Dictionary:
 		stdio_server.stop()
 		return _failure("Stdio should allow explicit legacy Content-Length compatibility mode.")
 
+	var prefix := "Content-Length: 2\r\nX-Padding: "
+	var padded := prefix + "a".repeat(MAX_STDIN_HEADER_BYTES - prefix.length() - 4)
+	for oversized in [padded + "a\r\n\r\n{}", "a".repeat(MAX_STDIN_HEADER_BYTES)]:
+		var header_check := await _assert_rejected_stdio_frame(stdio_server, oversized, "stdio_header_too_large", "header limit")
+		if not header_check.success:
+			return header_check
+	var boundary_generation := int(stdio_server.get("_transport_generation"))
+	for fragment in [padded, "\r\n\r", "\n{"]:
+		var pending: PackedByteArray = stdio_server.get("_buffer")
+		pending.append_array(fragment.to_utf8_buffer())
+		stdio_server.set("_buffer", pending)
+		if await stdio_server.call("_try_parse_frame", boundary_generation):
+			return _failure("The parser must wait for the complete header and body.")
+	var last: PackedByteArray = stdio_server.get("_buffer")
+	last.append(125)
+	stdio_server.set("_buffer", last)
+	if not await stdio_server.call("_try_parse_frame", boundary_generation):
+		return _failure("A split 64 KiB header including the delimiter must be accepted.")
+
 	var non_numeric_check := await _assert_rejected_stdio_frame(
 		stdio_server,
 		"Content-Length: nope\r\n\r\n{}",
@@ -364,7 +383,7 @@ func _assert_stdio_byte_level_framing_scan() -> Dictionary:
 		"func _buffer_starts_with_ascii",
 		"func _find_ascii_sequence",
 		"_buffer_starts_with_ascii(_buffer, LEGACY_CONTENT_LENGTH_PREFIX)",
-		"_find_ascii_sequence(_buffer, LEGACY_HEADER_TERMINATOR)"
+		"_find_ascii_sequence(_buffer, LEGACY_HEADER_TERMINATOR, _header_scan_start, MAX_STDIN_HEADER_BYTES)"
 	]:
 		if stdio_source.find(required) == -1:
 			return _failure("Stdio framing byte-level scan guard missing required implementation marker: %s" % required)
