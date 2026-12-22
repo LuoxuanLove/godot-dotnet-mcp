@@ -1,0 +1,51 @@
+tests/godot_plugin_harness_fixture/tests/tools_api_service_contract_test.gd
+  s_8f17038b33b01e::t_e631da6bca887d 14-15,17-18,134-143,169
+addons/godot_dotnet_mcp/tools/core/tool_loader_diagnostics_service.gd
+  s_8f17038b33b01e::t_e631da6bca887d 8-10,16-17,21-23,27-33,55,61-69
+addons/godot_dotnet_mcp/plugin/runtime/tool_catalog_search_service.gd
+  s_8f17038b33b01e::t_e631da6bca887d 29
+docs/ja/変更履歴.md
+  s_8f17038b33b01e::t_e631da6bca887d 31-32
+addons/godot_dotnet_mcp/plugin/runtime/tool_catalog_snapshot_service.gd
+  s_8f17038b33b01e::t_e631da6bca887d 19
+tests/godot_plugin_harness_fixture/tests/mcp_resources_prompts_contract_test.gd
+  s_8f17038b33b01e::t_e631da6bca887d 1142
+addons/godot_dotnet_mcp/plugin/runtime/mcp_resources_service.gd
+  s_8f17038b33b01e::t_e631da6bca887d 448
+tests/godot_plugin_harness_fixture/tests/plugin_self_diagnostics_service_contract_test.gd
+  s_8f17038b33b01e::t_e631da6bca887d 42-43
+docs/en/CHANGELOG.md
+  s_8f17038b33b01e::t_e631da6bca887d 31-32
+addons/godot_dotnet_mcp/plugin/runtime/plugin_runtime_reload_request_service.gd
+  s_8f17038b33b01e::t_e631da6bca887d 6-14,24,41,56
+docs/zh-CN/变更日志.md
+  s_8f17038b33b01e::t_e631da6bca887d 32-33
+tests/godot_plugin_harness_fixture/tests/plugin_runtime_reload_request_service_contract_test.gd
+  s_8f17038b33b01e::t_e631da6bca887d 39-47
+tests/godot_plugin_harness_fixture/tests/tool_catalog_search_service_contract_test.gd
+  s_8f17038b33b01e::t_e631da6bca887d 507
+addons/godot_dotnet_mcp/plugin/runtime/mcp_tools_api_service.gd
+  s_8f17038b33b01e::t_e631da6bca887d 42
+addons/godot_dotnet_mcp/plugin/runtime/plugin_self_diagnostic_store.gd
+  s_8f17038b33b01e::t_e631da6bca887d 29,33,343-344
+tests/godot_plugin_harness_fixture/tests/tool_loader_diagnostics_service_contract_test.gd
+  s_8f17038b33b01e::t_e631da6bca887d 39-40,42-44,51-65
+docs/ko/변경-로그.md
+  s_8f17038b33b01e::t_e631da6bca887d 31-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6f57c42067087e16660be363f9aa7c232089e70f",
+  "prompts": {},
+  "sessions": {
+    "s_8f17038b33b01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2878f-694c-7292-975a-cb3411c5fd18",
+        "model": "yuren/gpt-6.3-astra"
+      },
+      "human_author": "LuoxuanLove <96955247+LuoxuanLove@users.noreply.github.com>"
+    }
+  }
+}
