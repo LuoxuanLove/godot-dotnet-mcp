@@ -134,6 +134,7 @@ func preflight_write_config(config_type: String, filepath: String, new_config: S
 		}
 
 	var existing_text = str(existing_read.get("text", ""))
+	result["source_digest"] = existing_text.sha256_text()
 	if existing_text.strip_edges().is_empty():
 		result["status"] = "empty"
 		return result
@@ -183,10 +184,14 @@ func write_config_file(config_type: String, filepath: String, new_config: String
 		return prepared
 
 	var preflight = options.get("preflight", {})
-	if not (preflight is Dictionary) or preflight.is_empty():
-		preflight = preflight_write_config(config_type, filepath, new_config)
-	if not bool(preflight.get("success", false)):
-		return preflight
+	var current := preflight_write_config(config_type, filepath, new_config)
+	if not current.get("success", false):
+		return current
+	if preflight is Dictionary and not preflight.is_empty():
+		for field in ["path", "config_type", "status", "source_digest", "server_names"]:
+			if preflight.get(field) != current.get(field):
+				return {"success": false, "error": "precheck_confirmation_required", "path": filepath, "status": current.status}
+	preflight = current
 
 	var preflight_status = str(preflight.get("status", "missing"))
 	var allow_incompatible_overwrite = bool(options.get("allow_incompatible_overwrite", false))
@@ -199,7 +204,6 @@ func write_config_file(config_type: String, filepath: String, new_config: String
 			"backup_path": str(preflight.get("backup_path", _get_backup_path(filepath)))
 		}
 
-	var new_config_data: Dictionary = prepared.get("config_data", {})
 	var new_servers: Dictionary = prepared.get("new_servers", {})
 	var final_config: Dictionary = {}
 	var had_existing_file = bool(preflight.get("has_existing_file", FileAccess.file_exists(filepath)))
@@ -216,7 +220,8 @@ func write_config_file(config_type: String, filepath: String, new_config: String
 			}
 		backup_path = str(backup_result.get("backup_path", ""))
 
-	if preflight_status == "mergeable":
+	var container_key = _get_server_container_key(config_type)
+	if preflight_status in ["mergeable", "conflicting_server_entry"]:
 		var existing_read = _read_text_file(filepath)
 		if not bool(existing_read.get("success", false)):
 			return {
@@ -225,15 +230,12 @@ func write_config_file(config_type: String, filepath: String, new_config: String
 				"path": filepath
 			}
 		var existing_text = str(existing_read.get("text", ""))
-		if not existing_text.strip_edges().is_empty():
-			var json = JSON.new()
-			if json.parse(existing_text) == OK and json.get_data() is Dictionary:
-				final_config = json.get_data()
-
-	if final_config.is_empty():
-		final_config = {}
-
-	var container_key = _get_server_container_key(config_type)
+		if existing_text.sha256_text() != preflight.source_digest:
+			return {"success": false, "error": "precheck_confirmation_required", "path": filepath, "backup_path": backup_path}
+		var json := JSON.new()
+		if json.parse(existing_text) != OK or not json.data is Dictionary or not json.data.get(container_key, {}) is Dictionary:
+			return {"success": false, "error": "precheck_confirmation_required", "path": filepath, "backup_path": backup_path}
+		final_config = json.data
 	var merged_servers = final_config.get(container_key, {})
 	if not (merged_servers is Dictionary):
 		merged_servers = {}

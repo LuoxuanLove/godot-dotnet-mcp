@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Plugin updates reject linked parent directories and restore previously removed files if stale cleanup fails.
 - Editor automation now returns a timeout to the caller while keeping conflicting actions blocked until the original operation finishes.
+- Confirming a conflicting server replacement preserves other servers and unrelated client settings.
 - Bounded HTTP connection admission, receive slices, header and chunk sizes, and request draining across frames. Idle incomplete requests are parsed again only after new bytes arrive.
 - Restored automatic version checks on pull requests using the read-only pull request workflow.
 - HTTP discovery validates the entire Host header and advertises HTTPS only behind a trusted proxy reporting HTTPS. Diagnostics hide SSE session IDs and cancellation details.
