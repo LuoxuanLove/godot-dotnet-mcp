@@ -229,6 +229,15 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var tool_tree = _instance.get_node("ContentSplit/TopPane/ToolListOuterMargin/ToolListPanel/ToolListOverlay/ToolListMargin/ToolTree") as Tree
 	if tool_tree == null:
 		return _failure("Tools tab rendering test could not resolve the tree control.")
+	var description := "工具说明 system_project_state ".repeat(12)
+	var tooltip := tool_tree.call("_make_custom_tooltip", description) as Label
+	if tooltip == null:
+		return _failure("Long tool descriptions should use a wrapping tooltip.")
+	var wraps := tooltip.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and tooltip.text == description
+	var bounded := tooltip.custom_minimum_size.x <= tool_tree.get_viewport_rect().size.x * 0.6
+	tooltip.free()
+	if not wraps or not bounded:
+		return _failure("Tooltips must fit the editor and retain the complete localized description.")
 	var root = tool_tree.get_root()
 	if root == null:
 		return _failure("Tools tab should create a root tree item when applying the Agent Tools model.")
