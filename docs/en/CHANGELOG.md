@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The .NET bridge accepts tool payloads through `--call-json-file` only. Read and parse failures omit the request path and contents.
+
 - Update checks reuse a commit index across history pages to reduce editor stalls on long branches.
 
 - Animation tracks expose zero-based `key` indices and method `args`. Property tracks require a property path with no empty segments. Method keys require a nonempty method name and an argument array.

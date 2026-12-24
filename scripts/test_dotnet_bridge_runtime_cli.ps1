@@ -63,6 +63,21 @@ try {
         throw "DotnetBridge legacy --call-json-file response should preserve the requested script path."
     }
 
+    $missingPath = Join-Path $tempRoot "private-request-name.json"
+    $missingOutput = & $bridgeExe --call-json-file cs_file_read $missingPath
+    if ($LASTEXITCODE -ne 1 -or ($missingOutput | ConvertFrom-Json).error -ne "request_file_unavailable" -or ($missingOutput | Out-String).Contains("private-request-name")) {
+        throw "Request read errors must omit the private path."
+    }
+    $badRequest = Join-Path $tempRoot "invalid-request.json"
+    [System.IO.File]::WriteAllText($badRequest, "{private-payload")
+    $invalidOutput = & $bridgeExe --call-json-file cs_file_read $badRequest
+    if ($LASTEXITCODE -ne 1 -or ($invalidOutput | ConvertFrom-Json).error -ne "invalid_request_json" -or ($invalidOutput | Out-String).Contains("private-payload")) {
+        throw "Malformed request errors must omit payload content."
+    }
+    $inlineOutput = & $bridgeExe --call cs_file_read "{}"
+    if ($LASTEXITCODE -ne 64 -or ($inlineOutput | ConvertFrom-Json).success) {
+        throw "Inline JSON arguments must be rejected."
+    }
     Write-Host "Dotnet bridge runtime CLI regression tests passed."
 }
 finally {
