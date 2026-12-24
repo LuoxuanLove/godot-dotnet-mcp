@@ -18,6 +18,7 @@ var _pending_refresh := false
 var _last_scan_msec := 0
 var _definitions_revision := 0
 var _scan_service := UserToolScanService.new()
+var _scan_failed := false
 
 
 func _init() -> void:
@@ -101,8 +102,13 @@ func tick(_delta: float) -> void:
 			_refresh_if_needed("tick")
 	elif _last_scan_msec <= 0 or now_msec - _last_scan_msec >= _INVENTORY_RESCAN_INTERVAL_MSEC:
 		_refresh_if_needed("tick")
-	for script_path in _get_sorted_script_paths():
-		_process_pending_slot_change(script_path)
+	if not is_inventory_pending():
+		for script_path in _get_sorted_script_paths():
+			_process_pending_slot_change(script_path)
+
+
+func is_inventory_pending() -> bool:
+	return _scan_service.is_scan_in_progress() or _scan_failed
 
 
 func handles(tool_name: String) -> bool:
@@ -147,7 +153,7 @@ func get_runtime_state_snapshot() -> Array[Dictionary]:
 
 
 func should_unload_runtime() -> bool:
-	if _pending_refresh:
+	if _pending_refresh or is_inventory_pending():
 		return false
 	if not _requested_missing_scripts.is_empty():
 		return false
@@ -174,6 +180,7 @@ func request_reload_by_script(script_path: String, reason: String = "manual") ->
 
 
 func request_reload_all(reason: String = "manual") -> void:
+	_scan_service.reset()
 	for script_path in _get_sorted_script_paths():
 		request_reload_by_script(script_path, reason)
 	_pending_refresh = true
@@ -184,6 +191,7 @@ func _refresh_if_needed(reason: String) -> void:
 		MCPDebugBuffer.record("info", "user", "User tool runtime loading disabled; unloading all slots")
 		_unload_all("runtime_loading_disabled")
 		_scan_service.reset()
+		_scan_failed = false
 		_last_scan_msec = Time.get_ticks_msec()
 		_pending_refresh = false
 		return
@@ -198,8 +206,9 @@ func _refresh_if_needed(reason: String) -> void:
 		return
 	_last_scan_msec = now_msec
 	_pending_refresh = false
-	if not scan.get("success", false):
-		MCPDebugBuffer.record("warning", "user", "User tool scan failed.")
+	_scan_failed = not scan.get("success", false)
+	if _scan_failed:
+		MCPDebugBuffer.record("warning", "user", "User tool scan failed: %s" % str(scan.get("error", "scan_failed")))
 		return
 	_reconcile_script_inventory(reason, scan.snapshot)
 

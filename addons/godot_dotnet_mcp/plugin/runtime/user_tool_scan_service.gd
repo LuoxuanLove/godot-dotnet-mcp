@@ -46,10 +46,12 @@ func continue_scan() -> Dictionary:
 			dir.list_dir_end()
 			_scan_stack.pop_back()
 			continue
-		if entry.begins_with(".") or (dir.current_is_dir() and dir.is_link(entry)):
+		if entry.begins_with("."):
 			continue
 		_entries_processed += 1
 		var child_path := str(job.path).path_join(entry)
+		if dir.is_link(entry) and (dir.current_is_dir() or not _trusted_file_link(dir, entry, child_path)):
+			continue
 		if dir.current_is_dir():
 			_scan_stack.append(_make_scan_directory_job(child_path))
 		elif child_path.ends_with(".gd") and FileAccess.file_exists(child_path):
@@ -131,6 +133,25 @@ func _make_scan_directory_job(dir_path: String) -> Dictionary:
 		return {}
 	# Retain the cursor so enumeration itself is charged to each slice.
 	return {"path": dir_path, "dir": dir}
+
+
+func _trusted_file_link(dir: DirAccess, entry: String, child_path: String) -> bool:
+	var target := dir.read_link(entry)
+	if target.is_empty():
+		return false
+	var root := ProjectSettings.globalize_path(_root_dir).replace("\\", "/").simplify_path().trim_suffix("/")
+	if not target.is_absolute_path():
+		target = ProjectSettings.globalize_path(child_path.get_base_dir()).path_join(target)
+	target = ProjectSettings.globalize_path(target).replace("\\", "/").simplify_path()
+	if not target.begins_with(root + "/"):
+		return false
+	var current := root
+	for part in target.trim_prefix(root + "/").split("/", false):
+		var parent := DirAccess.open(current)
+		if parent == null or parent.is_link(part):
+			return false
+		current = current.path_join(part)
+	return FileAccess.file_exists(target)
 
 
 func _get_file_size_bytes(path: String) -> int:

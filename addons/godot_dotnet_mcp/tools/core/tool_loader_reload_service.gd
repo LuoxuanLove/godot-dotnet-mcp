@@ -27,6 +27,13 @@ func reload_domain(category: String, context: Dictionary) -> Dictionary:
 	var runtime_by_category: Dictionary = _runtime_by_category(context)
 	var definitions_by_category: Dictionary = _tool_definitions_by_category(context)
 	var old_runtime: Dictionary = _dictionary(runtime_by_category.get(category, {}))
+	var live = old_runtime.get("instance")
+	if category == "user" and live != null and live.has_method("request_reload_all") and live.has_method("is_inventory_pending"):
+		# Keep the working slots until discovery succeeds and the tick publishes replacements.
+		live.request_reload_all("reload_domain")
+		var queued := _make_reload_status(context, "reload_domain", [], [category], [])
+		queued["pending_domains"] = [category]
+		return _call_status(context, queued)
 	var state_before: Dictionary = {}
 	if runtime_by_category.has(category):
 		state_before["runtime"] = old_runtime
@@ -59,6 +66,10 @@ func reload_domain(category: String, context: Dictionary) -> Dictionary:
 	}
 	var definitions: Array = _call_array(context.get("extract_tool_definitions", Callable()), [category, executor])
 	var previous = old_runtime.get("instance")
+	if category == "user" and executor != null and executor.has_method("is_inventory_pending") and executor.is_inventory_pending():
+		var queued := _make_reload_status(context, "reload_domain", [], [category], [])
+		queued["pending_domains"] = [category]
+		return _call_status(context, queued)
 	if definitions.is_empty() and not allow_empty_definitions:
 		_call_void(context.get("record_reload_incident", Callable()), [category, "Reloaded tool domain did not expose any tool definitions", "reload_domain"])
 		_restore_previous_state(category, state_before, runtime_by_category, definitions_by_category)

@@ -58,7 +58,20 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	service.configure(SCAN_ROOT, 16)
 	var inventory := InventoryProbe.new()
 	inventory._scan_service.configure(SCAN_ROOT, 80)
-	inventory._refresh_if_needed("contract")
+	var runtimes := {}
+	var definitions := {}
+	var runtime_service := preload("res://addons/godot_dotnet_mcp/tools/core/tool_loader_runtime_state_service.gd").new()
+	var context := {
+		"runtime_by_category": runtimes,
+		"tool_definitions_by_category": definitions,
+		"entries_by_category": {"user": {"allow_empty_definitions": true}},
+		"instantiate_executor": func(_category, _reload, _reason): return {"success": true, "executor": inventory},
+		"extract_tool_definitions": func(_category, executor): return executor.get_tools()
+	}
+	runtime_service.ensure_tool_definitions("user", context)
+	if runtimes.get("user", {}).get("instance") != inventory:
+		inventory._scan_service.reset()
+		return _failure("Pending discovery must retain its executor during initialization.")
 	inventory.get_tools()
 	inventory.handles("missing")
 	if inventory.reconciled != 0 or not inventory._scan_service.is_scan_in_progress():
@@ -67,6 +80,11 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	inventory.tick(0.0)
 	if inventory.reconciled != 80:
 		return _failure("The next tick must resume the scan and reconcile all scripts.")
+	definitions["user"] = [{"name": "existing"}]
+	var reloader := preload("res://addons/godot_dotnet_mcp/tools/core/tool_loader_reload_service.gd").new()
+	var queued := reloader.reload_domain("user", context)
+	if not queued.get("pending_domains", []).has("user") or definitions.user.size() != 1 or runtimes.user.instance != inventory:
+		return _failure("Explicit reload must preserve existing tools while enumeration is pending.")
 	var first_result: Dictionary = service.begin_scan()
 	var first_status: Dictionary = service.get_status()
 	if bool(first_result.get("complete", false)):
