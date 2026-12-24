@@ -230,6 +230,10 @@ func run_case(tree: SceneTree) -> Dictionary:
 	if tool_tree == null:
 		return _failure("Tools tab rendering test could not resolve the tree control.")
 	var description := "工具说明 system_project_state ".repeat(12)
+	var actual_tooltip := tool_tree.call("_make_custom_tooltip", description) as Label
+	if actual_tooltip == null:
+		return _failure("The tools tab scene must bind the wrapping tooltip to ToolTree.")
+	actual_tooltip.free()
 	var narrow := SubViewport.new()
 	narrow.size = Vector2i(360, 640)
 	tree.root.add_child(narrow)
