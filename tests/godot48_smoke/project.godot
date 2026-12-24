@@ -1,0 +1,9 @@
+config_version=5
+
+[application]
+run/main_scene="res://Smoke.tscn"
+config/name="Godot48Smoke"
+config/features=PackedStringArray("4.8", "C#")
+
+[dotnet]
+project/assembly_name="Godot48Smoke"

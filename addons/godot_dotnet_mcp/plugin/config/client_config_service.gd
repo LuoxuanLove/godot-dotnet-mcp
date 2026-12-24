@@ -3,7 +3,16 @@ extends RefCounted
 class_name ClientConfigService
 
 const ConfigPathsScript = preload("res://addons/godot_dotnet_mcp/plugin/config/config_paths.gd")
+const AsyncProcessRunner = preload("res://addons/godot_dotnet_mcp/plugin/runtime/async_process_runner.gd")
 const MCP_SERVER_KEY := "godot-mcp"
+const CLI_COMMAND_TIMEOUT_MSEC := 30000
+const CLI_COMMAND_OUTPUT_LIMIT_BYTES := 64 * 1024
+
+var _process_runner := AsyncProcessRunner.new()
+
+
+func dispose() -> void:
+	_process_runner.cancel_all()
 
 
 func get_claude_config_path() -> String:
@@ -16,6 +25,14 @@ func get_cursor_config_path() -> String:
 
 func get_trae_config_path() -> String:
 	return ConfigPathsScript.get_trae_config_path()
+
+
+func get_antigravity_config_hint_path() -> String:
+	return ConfigPathsScript.get_antigravity_config_hint_path()
+
+
+func get_antigravity_mcp_config_path() -> String:
+	return ConfigPathsScript.get_antigravity_mcp_config_path()
 
 
 func get_gemini_config_path(scope: String = "user") -> String:
@@ -100,6 +117,7 @@ func preflight_write_config(config_type: String, filepath: String, new_config: S
 		"status": "missing",
 		"requires_confirmation": false,
 		"has_existing_file": FileAccess.file_exists(filepath),
+		"target_digest": new_config.sha256_text(),
 		"backup_path": _get_backup_path(filepath),
 		"server_names": prepared.get("server_names", PackedStringArray())
 	}
@@ -117,6 +135,7 @@ func preflight_write_config(config_type: String, filepath: String, new_config: S
 		}
 
 	var existing_text = str(existing_read.get("text", ""))
+	result["source_digest"] = existing_text.sha256_text()
 	if existing_text.strip_edges().is_empty():
 		result["status"] = "empty"
 		return result
@@ -139,6 +158,21 @@ func preflight_write_config(config_type: String, filepath: String, new_config: S
 		result["requires_confirmation"] = true
 		return result
 
+	var mcp_servers: Dictionary = existing_root.get(container_key, {})
+	var conflicting_servers := PackedStringArray()
+	for server_name in result.get("server_names", PackedStringArray()):
+		var server_key := str(server_name)
+		if not mcp_servers.has(server_key):
+			continue
+		var existing_entry = mcp_servers.get(server_key)
+		if not _is_managed_server_entry(config_type, existing_entry):
+			conflicting_servers.append(server_key)
+	if not conflicting_servers.is_empty():
+		result["status"] = "conflicting_server_entry"
+		result["requires_confirmation"] = true
+		result["conflicting_servers"] = conflicting_servers
+		return result
+
 	result["status"] = "mergeable"
 	return result
 
@@ -151,10 +185,14 @@ func write_config_file(config_type: String, filepath: String, new_config: String
 		return prepared
 
 	var preflight = options.get("preflight", {})
-	if not (preflight is Dictionary) or preflight.is_empty():
-		preflight = preflight_write_config(config_type, filepath, new_config)
-	if not bool(preflight.get("success", false)):
-		return preflight
+	var current := preflight_write_config(config_type, filepath, new_config)
+	if not current.get("success", false):
+		return current
+	if preflight is Dictionary and not preflight.is_empty():
+		for field in ["path", "config_type", "status", "source_digest", "target_digest", "server_names"]:
+			if preflight.get(field) != current.get(field):
+				return {"success": false, "error": "precheck_confirmation_required", "path": filepath, "status": current.status}
+	preflight = current
 
 	var preflight_status = str(preflight.get("status", "missing"))
 	var allow_incompatible_overwrite = bool(options.get("allow_incompatible_overwrite", false))
@@ -167,7 +205,6 @@ func write_config_file(config_type: String, filepath: String, new_config: String
 			"backup_path": str(preflight.get("backup_path", _get_backup_path(filepath)))
 		}
 
-	var new_config_data: Dictionary = prepared.get("config_data", {})
 	var new_servers: Dictionary = prepared.get("new_servers", {})
 	var final_config: Dictionary = {}
 	var had_existing_file = bool(preflight.get("has_existing_file", FileAccess.file_exists(filepath)))
@@ -184,7 +221,8 @@ func write_config_file(config_type: String, filepath: String, new_config: String
 			}
 		backup_path = str(backup_result.get("backup_path", ""))
 
-	if preflight_status == "mergeable":
+	var container_key = _get_server_container_key(config_type)
+	if preflight_status in ["mergeable", "conflicting_server_entry"]:
 		var existing_read = _read_text_file(filepath)
 		if not bool(existing_read.get("success", false)):
 			return {
@@ -193,15 +231,12 @@ func write_config_file(config_type: String, filepath: String, new_config: String
 				"path": filepath
 			}
 		var existing_text = str(existing_read.get("text", ""))
-		if not existing_text.strip_edges().is_empty():
-			var json = JSON.new()
-			if json.parse(existing_text) == OK and json.get_data() is Dictionary:
-				final_config = json.get_data()
-
-	if final_config.is_empty():
-		final_config = {}
-
-	var container_key = _get_server_container_key(config_type)
+		if existing_text.sha256_text() != preflight.source_digest:
+			return {"success": false, "error": "precheck_confirmation_required", "path": filepath, "backup_path": backup_path}
+		var json := JSON.new()
+		if json.parse(existing_text) != OK or not json.data is Dictionary or not json.data.get(container_key, {}) is Dictionary:
+			return {"success": false, "error": "precheck_confirmation_required", "path": filepath, "backup_path": backup_path}
+		final_config = json.data
 	var merged_servers = final_config.get(container_key, {})
 	if not (merged_servers is Dictionary):
 		merged_servers = {}
@@ -217,6 +252,13 @@ func write_config_file(config_type: String, filepath: String, new_config: String
 		if err != OK:
 			return {"success": false, "error": "dir_error", "path": dir_path}
 
+	# Backup and directory creation can yield time to another client.
+	if FileAccess.file_exists(filepath) != had_existing_file:
+		return {"success": false, "error": "precheck_confirmation_required", "path": filepath}
+	if had_existing_file:
+		var latest := _read_text_file(filepath)
+		if not latest.success or str(latest.text).sha256_text() != preflight.source_digest:
+			return {"success": false, "error": "precheck_confirmation_required", "path": filepath, "backup_path": backup_path}
 	var file = FileAccess.open(filepath, FileAccess.WRITE)
 	if file == null:
 		var rollback_result = _rollback_config_write(filepath, backup_path, had_existing_file)
@@ -467,7 +509,11 @@ func remove_config_entry(
 	}
 
 
-func execute_cli_command(executable_path: String, arguments: PackedStringArray) -> Dictionary:
+func execute_cli_command(_executable_path: String, _arguments: PackedStringArray) -> Dictionary:
+	return {"success": false, "exit_code": -1, "output": [], "message": tr("CLI commands require execute_cli_command_async.")}
+
+
+func execute_cli_command_async(executable_path: String, arguments: PackedStringArray) -> Dictionary:
 	var command = executable_path.strip_edges()
 	if command.is_empty():
 		return {
@@ -478,23 +524,17 @@ func execute_cli_command(executable_path: String, arguments: PackedStringArray) 
 		}
 
 	var invocation = _build_cli_invocation(command, arguments)
-	var output: Array = []
-	var exit_code = OS.execute(
-		str(invocation.get("command", "")),
-		invocation.get("arguments", PackedStringArray()),
-		output,
-		true,
-		false
-	)
-	return {
-		"success": exit_code == 0,
-		"exit_code": exit_code,
-		"output": output,
-		"message": "\n".join(output)
-	}
+	if invocation.is_empty():
+		return {"success": false, "exit_code": -1, "output": [], "message": tr("Unsupported batch command argument.")}
+	var result: Dictionary = await _process_runner.run_async(str(invocation.get("command", "")), invocation.get("arguments", PackedStringArray()), CLI_COMMAND_TIMEOUT_MSEC)
+	return _cli_process_result(result)
 
 
-func launch_desktop_client(executable_path: String, arguments: PackedStringArray, working_directory: String) -> Dictionary:
+func launch_desktop_client(_executable_path: String, _arguments: PackedStringArray, _working_directory: String) -> Dictionary:
+	return {"success": false, "error": "async_required", "message": tr("Desktop launch requires launch_desktop_client_async.")}
+
+
+func launch_desktop_client_async(executable_path: String, arguments: PackedStringArray, working_directory: String) -> Dictionary:
 	if executable_path.strip_edges().is_empty():
 		return {
 			"success": false,
@@ -531,7 +571,7 @@ func launch_desktop_client(executable_path: String, arguments: PackedStringArray
 			", ".join(arg_literals)
 		]
 	var script := "$ErrorActionPreference = 'Stop'; try { $process = %s; if ($null -eq $process) { throw 'Start-Process did not return a process.' }; Start-Sleep -Milliseconds 800; if ($process.HasExited) { throw ('Client process exited immediately with code ' + $process.ExitCode) }; exit 0 } catch { Write-Error $_; exit 1 }" % start_process_command
-	return _launch_powershell_background(script)
+	return await _launch_powershell_background_async(script)
 
 
 func launch_cli_client_in_terminal(executable_path: String, arguments: PackedStringArray, working_directory: String) -> Dictionary:
@@ -564,10 +604,23 @@ func launch_cli_client_in_terminal(executable_path: String, arguments: PackedStr
 	return _launch_powershell_terminal(script)
 
 
+func _safe_cmd_tokens(executable_path: String, arguments: PackedStringArray) -> bool:
+	var tokens := PackedStringArray([executable_path])
+	tokens.append_array(arguments)
+	for token in tokens:
+		for special in ["\r", "\n", "\"", "%", "!", "^", "&", "|", "<", ">"]:
+			if token.contains(special):
+				return false
+	return true
+
+
 func _build_cli_invocation(executable_path: String, arguments: PackedStringArray) -> Dictionary:
 	var lower_path = executable_path.to_lower()
 	if lower_path.ends_with(".cmd") or lower_path.ends_with(".bat"):
-		var wrapped_args := PackedStringArray(["/c", executable_path])
+		# Batch shims cross a command interpreter even when the parent uses an argv array.
+		if not _safe_cmd_tokens(executable_path, arguments):
+			return {}
+		var wrapped_args := PackedStringArray(["/d", "/v:off", "/c", executable_path])
 		wrapped_args.append_array(arguments)
 		return {
 			"command": "cmd.exe",
@@ -580,32 +633,42 @@ func _build_cli_invocation(executable_path: String, arguments: PackedStringArray
 	}
 
 
-func _launch_powershell_background(script: String) -> Dictionary:
-	var output: Array = []
-	var exit_code = OS.execute(
-		"powershell.exe",
-		PackedStringArray([
-			"-NoProfile",
-			"-ExecutionPolicy",
-			"Bypass",
-			"-Command",
-			script
-		]),
-		output,
-		true,
-		false
-	)
-	var message := "Client process launched."
-	if exit_code != 0:
-		message = "Failed to launch client process."
-		var detail := "\n".join(output).strip_edges()
-		if not detail.is_empty():
-			message += "\n" + detail
+func _cli_process_result(result: Dictionary) -> Dictionary:
+	var data: Dictionary = result.get("data", {})
+	var output_text := _limit_cli_output(str(data.get("output_text", ""))).strip_edges()
+	var timed_out := bool(data.get("timed_out", false))
+	if timed_out:
+		output_text += "\nCLI command timed out after %d ms." % CLI_COMMAND_TIMEOUT_MSEC
+	if not bool(result.get("success", false)):
+		output_text += "\n" + str(result.get("error", "CLI process failed."))
+	if output_text.is_empty() and int(data.get("exit_code", -1)) != 0:
+		output_text = tr("CLI process exited with code %d.") % int(data.get("exit_code", -1))
 	return {
-		"success": exit_code == 0,
-		"exit_code": exit_code,
-		"message": message
+		"success": bool(result.get("success", false)) and int(data.get("exit_code", -1)) == 0 and not timed_out and not bool(data.get("cancelled", false)),
+		"exit_code": int(data.get("exit_code", -1)),
+		"timed_out": timed_out,
+		"output": [output_text] if not output_text.is_empty() else [],
+		"message": output_text
 	}
+
+
+func _limit_cli_output(output_text: String) -> String:
+	var output_bytes := output_text.to_utf8_buffer()
+	if output_bytes.size() <= CLI_COMMAND_OUTPUT_LIMIT_BYTES:
+		return output_text
+	var end := CLI_COMMAND_OUTPUT_LIMIT_BYTES
+	while end > 0 and (output_bytes[end] & 0xc0) == 0x80:
+		end -= 1
+	var limited := output_bytes.slice(0, end).get_string_from_utf8()
+	return "%s\n... output truncated after %d bytes ..." % [limited, CLI_COMMAND_OUTPUT_LIMIT_BYTES]
+
+
+func _launch_powershell_background_async(script: String) -> Dictionary:
+	var result: Dictionary = await _process_runner.run_async("powershell.exe", PackedStringArray(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script]), CLI_COMMAND_TIMEOUT_MSEC)
+	var cli_result := _cli_process_result(result)
+	if bool(cli_result.get("success", false)):
+		cli_result["message"] = "Client process launched."
+	return cli_result
 
 
 func _launch_powershell_terminal(script: String) -> Dictionary:
@@ -630,6 +693,8 @@ func _launch_powershell_terminal(script: String) -> Dictionary:
 
 func _launch_windows_cli_terminal(executable_path: String, arguments: PackedStringArray, working_directory: String) -> Dictionary:
 	var command_line = _build_windows_cli_command_line(executable_path, arguments)
+	if not _safe_cmd_tokens(working_directory, PackedStringArray()) or command_line.is_empty():
+		return {"success": false, "message": tr("Unsupported terminal argument.")}
 	var cmd_script = "cd /d %s && %s" % [
 		_to_cmd_literal(working_directory),
 		command_line
@@ -637,7 +702,7 @@ func _launch_windows_cli_terminal(executable_path: String, arguments: PackedStri
 	var pid = OS.create_process(
 		"cmd.exe",
 		PackedStringArray([
-			"/k",
+			"/d", "/v:off", "/k",
 			cmd_script
 		]),
 		true
@@ -650,6 +715,8 @@ func _launch_windows_cli_terminal(executable_path: String, arguments: PackedStri
 
 
 func _build_windows_cli_command_line(executable_path: String, arguments: PackedStringArray) -> String:
+	if not _safe_cmd_tokens(executable_path, arguments):
+		return ""
 	var lower_path = executable_path.to_lower()
 	var command_parts := PackedStringArray()
 	if lower_path.ends_with(".cmd") or lower_path.ends_with(".bat"):
@@ -796,7 +863,19 @@ func _prepare_new_config(new_config: String, config_type: String = "") -> Dictio
 
 
 func _preflight_requires_confirmation(status: String) -> bool:
-	return status == "invalid_json" or status == "incompatible_root" or status == "incompatible_mcp_servers" or status == "incompatible_mcp"
+	return status == "invalid_json" or status == "incompatible_root" or status == "incompatible_mcp_servers" or status == "incompatible_mcp" or status == "conflicting_server_entry"
+
+
+func _is_managed_server_entry(config_type: String, value) -> bool:
+	if not (value is Dictionary):
+		return false
+	var entry: Dictionary = value
+	var url := str(entry.get("url", "")).strip_edges().to_lower()
+	return _is_local_mcp_url(url)
+
+
+func _is_local_mcp_url(url: String) -> bool:
+	return url.begins_with("http://127.0.0.1:") or url.begins_with("http://localhost:")
 
 
 func _get_backup_path(filepath: String) -> String:

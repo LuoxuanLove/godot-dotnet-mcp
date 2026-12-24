@@ -16,6 +16,8 @@ func run_case(tree: SceneTree) -> Dictionary:
 
 	if ResourceLoader.exists("res://addons/godot_dotnet_mcp/tools/audio_tools.gd"):
 		return _failure("audio_tools.gd should be removed once the split executor becomes the only stable entry.")
+	if FileAccess.file_exists("res://addons/godot_dotnet_mcp/tools/audio_tools.gd.uid"):
+		return _failure("audio_tools.gd.uid should be removed with the legacy audio monolith.")
 
 	_remove_tree(TEMP_ROOT)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TEMP_ROOT))
@@ -32,6 +34,8 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var actual_names: Array[String] = []
 	for tool_def in tool_defs:
 		actual_names.append(str(tool_def.get("name", "")))
+		if tool_def.name == "bus" and tool_def.inputSchema.properties.bus.type != ["string", "integer"]:
+			return _failure("The bus schema must accept names and numeric indices.")
 	for expected_name in expected_names:
 		if not actual_names.has(expected_name):
 			return _failure("Audio executor is missing tool definition '%s'." % expected_name)
@@ -46,6 +50,25 @@ func run_case(tree: SceneTree) -> Dictionary:
 	})
 	if not bool(add_bus_result.get("success", false)):
 		return _failure("Bus add failed through the split bus service.")
+	var index := AudioServer.get_bus_index(CONTRACT_BUS)
+	for numeric in [index, float(index), JSON.parse_string(str(index))]:
+		var found: Dictionary = executor.execute("bus", {"action": "get_info", "bus": numeric})
+		if found.get("data", {}).get("name") != CONTRACT_BUS:
+			return _failure("A numeric bus index must select the same bus as its name.")
+	for invalid in [-1, AudioServer.bus_count, 0.5, true]:
+		var rejected: Dictionary = executor.execute("bus", {"action": "get_info", "bus": invalid})
+		if rejected.get("success", true):
+			return _failure("Out-of-range or fractional indices must be rejected.")
+	var before := AudioServer.bus_count
+	if AudioServer.get_bus_index("NewBus") == -1:
+		var default_add: Dictionary = executor.execute("bus", {"action": "add"})
+		var created := AudioServer.get_bus_index("NewBus")
+		if not default_add.get("success", false) or created <= 0:
+			return _failure("Adding a bus without a name must preserve the NewBus default.")
+		AudioServer.remove_bus(created)
+	var invalid_add: Dictionary = executor.execute("bus", {"action": "add", "bus": 0})
+	if invalid_add.get("success", true) or AudioServer.bus_count != before:
+		return _failure("Creating a bus requires a name.")
 
 	var set_volume_result: Dictionary = executor.execute("bus", {
 		"action": "set_volume",
@@ -183,14 +206,18 @@ func run_case(tree: SceneTree) -> Dictionary:
 
 
 func cleanup_case(tree: SceneTree) -> void:
-	_remove_contract_bus()
-	_remove_tree(TEMP_ROOT)
-	if _scene_root != null:
-		if _scene_root.get_parent() != null:
-			_scene_root.get_parent().remove_child(_scene_root)
+	if is_instance_valid(_scene_root):
+		var player := _scene_root.get_node_or_null("MusicPlayer") as AudioStreamPlayer
+		if player != null:
+			player.stop()
+			player.stream = null
 		_scene_root.queue_free()
 		_scene_root = null
 		await tree.process_frame
+		# The audio mixer releases stopped playbacks independently of scene frames.
+		await tree.create_timer(0.12, true, false, true).timeout
+	_remove_contract_bus()
+	_remove_tree(TEMP_ROOT)
 
 
 func _build_scene_fixture(tree: SceneTree) -> Node:
@@ -211,7 +238,7 @@ func _create_audio_stream(path: String) -> bool:
 	stream.mix_rate = 44100
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.stereo = false
-	stream.data = PackedByteArray()
+	stream.data = PackedByteArray([0, 0, 0, 0])
 	return ResourceSaver.save(stream, path) == OK
 
 

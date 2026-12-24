@@ -8,8 +8,13 @@ const MAX_TIMEOUT_MS := 30000
 const DEFAULT_SESSION_ID := "default"
 const MAX_SESSIONS := 8
 const MAX_MESSAGES_PER_SESSION := 200
-const MAX_BUFFER_BYTES := 1048576
 const MAX_FRAME_BYTES := 1048576
+const MAX_HEADER_BYTES := 64 * 1024
+const MAX_BUFFER_BYTES := MAX_FRAME_BYTES + MAX_HEADER_BYTES
+const IO_SLICE_BYTES := 64 * 1024
+const MAX_FRAMES_PER_TICK := 32
+const MAX_POLL_MESSAGES := 1024
+const MAX_POLL_BYTES := 4 * 1024 * 1024
 const MAX_BREAKPOINT_SOURCES := 512
 const MAX_BREAKPOINTS_PER_SOURCE := 256
 
@@ -40,6 +45,7 @@ const ACTIONS := [
 static var _sequence := 1
 static var _breakpoints_by_session := {}
 static var _sessions_by_id := {}
+static var _active_requests := {}
 static var _settings := {
 	"host": DEFAULT_HOST,
 	"port": DEFAULT_PORT,
@@ -90,6 +96,8 @@ func execute(tool_name: String, args: Dictionary) -> Dictionary:
 		"set_settings":
 			return _set_settings(args)
 		"list_breakpoints":
+			if _active_requests.has(_session_id(args)):
+				return _session_state_error(_session_id(args), "idle", tr("DAP session is busy"))
 			return _success(_breakpoint_list_data(_session_id(args)))
 		_:
 			return _error("DAP action requires asynchronous execution", {"error_type": "dap_async_required"})
@@ -101,9 +109,25 @@ func execute_async(tool_name: String, args: Dictionary) -> Dictionary:
 	var timeout_error := _timeout_limit_error(args)
 	if not timeout_error.is_empty():
 		return timeout_error
+	if str(args.get("action", "")) in ["status", "get_settings", "set_settings"]:
+		return execute(tool_name, args)
+	var session_id := _session_id(args)
+	if _active_requests.has(session_id):
+		return _session_state_error(session_id, "idle", tr("DAP session is busy"))
+	if _active_requests.size() >= MAX_SESSIONS:
+		return _dap_limit_error(tr("Too many concurrent DAP requests"), session_id, "requests", _active_requests.size() + 1, MAX_SESSIONS)
+	_active_requests[session_id] = true
+	var session_args := args.duplicate()
+	session_args["session_id"] = session_id
+	var result := await _execute_session_action(session_args)
+	_active_requests.erase(session_id)
+	return result
+
+
+func _execute_session_action(args: Dictionary) -> Dictionary:
 	match str(args.get("action", "")):
-		"status", "get_settings", "set_settings", "list_breakpoints":
-			return execute(tool_name, args)
+		"list_breakpoints":
+			return _success(_breakpoint_list_data(_session_id(args)))
 		"initialize":
 			return await _initialize(args)
 		"launch":
@@ -260,17 +284,17 @@ func _collect_output(args: Dictionary) -> Dictionary:
 	if not bool(session_result.get("success", false)):
 		return session_result
 	var session: Dictionary = session_result.get("session", {})
-	var message_start := (session.get("messages", []) as Array).size()
-	var read_result := await _read_messages(session, _timeout_ms(args))
+	var new_messages: Array = []
+	var read_result := await _read_messages(session, _timeout_ms(args), -1, new_messages)
 	if not bool(read_result.get("success", true)):
 		return read_result
-	var messages: Array = (session.get("messages", []) as Array).duplicate(true)
-	var new_messages := messages.slice(message_start)
 	var outputs: Array[Dictionary] = []
 	for message in new_messages:
 		if str(message.get("type", "")) == "event" and str(message.get("event", "")) == "output":
 			outputs.append((message.get("body", {}) as Dictionary).duplicate(true))
 	var data := {"outputs": _sanitize_value(outputs), "session_id": str(session.get("id", ""))}
+	if read_result.get("poll_limit", false):
+		data["more_available"] = true
 	if bool(args.get("include_raw", false)):
 		data["messages"] = _sanitize_value(new_messages)
 	return _success(data)
@@ -297,10 +321,11 @@ func _session_request(command: String, arguments: Dictionary, args: Dictionary, 
 	var request_seq := _sequence
 	_sequence += 1
 	var request := {"seq": request_seq, "type": "request", "command": command, "arguments": arguments}
-	var write_result := _write_request(session, request)
+	var deadline := Time.get_ticks_msec() + _timeout_ms(args)
+	var write_result := await _write_request(session, request, deadline)
 	if not bool(write_result.get("success", false)):
 		return write_result
-	var read_result := await _read_messages(session, _timeout_ms(args), request_seq)
+	var read_result := await _read_messages(session, maxi(0, deadline - Time.get_ticks_msec()), request_seq)
 	if not bool(read_result.get("success", true)):
 		return read_result
 	var messages: Array = (session.get("messages", []) as Array).duplicate(true)
@@ -327,10 +352,14 @@ func _ensure_session(args: Dictionary) -> Dictionary:
 	if not session.is_empty():
 		var peer: StreamPeerTCP = session.get("peer")
 		if str(session.get("host", "")) == host and int(session.get("port", 0)) == port:
+			if args.get("action") == "output" and not session.get("buffer", PackedByteArray()).is_empty():
+				return {"success": true, "session": session}
 			peer.poll()
 			if peer.get_status() == StreamPeerTCP.STATUS_CONNECTED:
 				return {"success": true, "session": session}
 		_close_session(session_id)
+		if args.get("action") in ["disconnect", "terminate"]:
+			return _session_state_error(session_id, "connected", tr("DAP session is no longer connected"))
 	var connection := await _connect(args)
 	if not bool(connection.get("success", false)):
 		return connection
@@ -375,53 +404,115 @@ func _connect(args: Dictionary) -> Dictionary:
 	return _error("DAP endpoint unavailable", _dap_unavailable_data(args, "timeout"))
 
 
-func _write_request(session: Dictionary, request: Dictionary) -> Dictionary:
+func _remaining_request_budget(value: Variant, remaining: int, depth: int = 0) -> int:
+	if depth > 32 or remaining <= 0:
+		return -1
+	if value is String or value is StringName:
+		return remaining - str(value).length() - 2
+	if value is Array or value is Dictionary:
+		if value.size() > 16384 or value.size() > remaining:
+			return -1
+		remaining -= 2 + maxi(0, value.size() - 1)
+		for item in value:
+			if value is Dictionary:
+				remaining = _remaining_request_budget(item, remaining, depth + 1)
+				remaining = _remaining_request_budget(value[item], remaining - 1, depth + 1)
+			else:
+				remaining = _remaining_request_budget(item, remaining, depth + 1)
+			if remaining < 0:
+				return -1
+		return remaining
+	return remaining - 1
+
+
+func _write_request(session: Dictionary, request: Dictionary, deadline: int) -> Dictionary:
 	var peer: StreamPeerTCP = session.get("peer")
+	if _remaining_request_budget(request, MAX_FRAME_BYTES) < 0:
+		return _error(tr("DAP request exceeds the supported size or nesting limit"), {"error_type": "dap_limit_exceeded", "limit": MAX_FRAME_BYTES})
 	var body := JSON.stringify(request)
 	var body_bytes := body.to_utf8_buffer()
+	if body_bytes.size() > MAX_FRAME_BYTES:
+		return _dap_limit_error(tr("DAP request exceeds the maximum size"), session.id, "frame_bytes", body_bytes.size(), MAX_FRAME_BYTES)
 	var frame := PackedByteArray()
 	frame.append_array(("Content-Length: %d\r\n\r\n" % body_bytes.size()).to_utf8_buffer())
 	frame.append_array(body_bytes)
-	var write_error := peer.put_data(frame)
-	if write_error != OK:
-		_close_session(str(session.get("id", "")))
-		return _error("Failed to write DAP request", {"error_type": "dap_write_failed", "command": str(request.get("command", "")), "code": write_error})
+	var offset := 0
+	while offset < frame.size():
+		peer.poll()
+		if Time.get_ticks_msec() >= deadline:
+			_close_session(str(session.get("id", "")))
+			return _error(tr("DAP write timed out"), {"error_type": "dap_timeout", "command": request.command})
+		var end := mini(offset + IO_SLICE_BYTES, frame.size())
+		var write := peer.put_partial_data(frame.slice(offset, end))
+		if write[0] != OK:
+			_close_session(str(session.get("id", "")))
+			return _error(tr("Failed to write DAP request"), {"error_type": "dap_write_failed", "command": request.command, "code": write[0]})
+		offset += int(write[1])
+		if offset < frame.size():
+			await _wait_frame()
 	return _success({})
 
 
-func _read_messages(session: Dictionary, timeout_ms: int, request_seq: int = -1) -> Dictionary:
+func _read_messages(session: Dictionary, timeout_ms: int, request_seq: int = -1, collected: Variant = null) -> Dictionary:
 	var peer: StreamPeerTCP = session.get("peer")
 	var buffer: PackedByteArray = session.get("buffer", PackedByteArray())
 	var messages: Array = session.get("messages", [])
 	var started := Time.get_ticks_msec()
+	var drain_pending := not buffer.is_empty()
+	var poll_bytes := 0
+	var poll_limit := false
 	while Time.get_ticks_msec() - started <= timeout_ms:
+		if not drain_pending:
+			peer.poll()
+			if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+				# Complete buffered frames have already drained. Drop an incomplete EOF tail.
+				buffer = PackedByteArray()
+				_close_session(session.id)
+				break
+			var available := peer.get_available_bytes()
+			if available == 0:
+				await _wait_frame()
+				continue
+			var capacity := MAX_BUFFER_BYTES - buffer.size()
+			if capacity <= 0:
+				_close_session(session.id)
+				return _dap_limit_error(tr("DAP buffer exceeded maximum size"), session.id, "buffer_bytes", buffer.size(), MAX_BUFFER_BYTES)
+			var packet := peer.get_partial_data(mini(available, mini(capacity, IO_SLICE_BYTES)))
+			if packet[0] != OK:
+				_close_session(session.id)
+				return _error(tr("DAP read failed"), {"error_type": "dap_unavailable", "code": packet[0]})
+			buffer.append_array(packet[1])
+		var had_buffered_input := drain_pending
+		var before := buffer.size()
+		var drain_result := _drain_frames(buffer, messages, session.id, collected, MAX_POLL_BYTES - poll_bytes)
+		if not drain_result.success:
+			_close_session(session.id)
+			return drain_result
+		buffer = drain_result.buffer
+		poll_bytes += before - buffer.size()
+		if drain_result.get("poll_limit", false):
+			poll_limit = true
+			break
+		drain_pending = bool(drain_result.get("more", false))
+		if collected is Array and (collected.size() >= MAX_POLL_MESSAGES or poll_bytes >= MAX_POLL_BYTES):
+			poll_limit = not buffer.is_empty() or peer.get_available_bytes() > 0
+			break
+		if request_seq >= 0 and not _find_response(messages, request_seq).is_empty():
+			break
+		if had_buffered_input and before == buffer.size() and not drain_pending:
+			# An incomplete frame has used no socket budget yet. Read this tick
+			# even when the caller requested a sub-frame polling timeout.
+			continue
+		await _wait_frame()
+	if buffer.is_empty() and collected is Array:
 		peer.poll()
 		if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
-			session["buffer"] = buffer
-			session["messages"] = messages
-			return _success({})
-		var available := peer.get_available_bytes()
-		if available > 0:
-			var packet := peer.get_data(available)
-			if int(packet[0]) == OK and packet[1] is PackedByteArray:
-				buffer.append_array(packet[1] as PackedByteArray)
-				if buffer.size() > MAX_BUFFER_BYTES:
-					var buffer_error := _dap_limit_error("DAP buffer exceeded maximum size", str(session.get("id", "")), "buffer_bytes", buffer.size(), MAX_BUFFER_BYTES)
-					_close_session(str(session.get("id", "")))
-					return buffer_error
-				var drain_result := _drain_frames(buffer, messages, str(session.get("id", "")))
-				if not bool(drain_result.get("success", false)):
-					_close_session(str(session.get("id", "")))
-					return drain_result
-				buffer = drain_result.get("buffer", PackedByteArray())
-				if request_seq >= 0 and not _find_response(messages, request_seq).is_empty():
-					session["buffer"] = buffer
-					session["messages"] = messages
-					return _success({})
-		await _wait_frame()
+			_close_session(session.id)
 	session["buffer"] = buffer
 	session["messages"] = messages
-	return _success({})
+	var result := _success({})
+	result["poll_limit"] = poll_limit or (drain_pending and not buffer.is_empty())
+	return result
 
 
 func _store_breakpoints(session_id: String, source_path: String, lines: Array) -> void:
@@ -443,10 +534,12 @@ func _with_breakpoint_list(result: Dictionary) -> Dictionary:
 	return result
 
 
-func _drain_frames(buffer: PackedByteArray, messages: Array, session_id: String) -> Dictionary:
-	while true:
+func _drain_frames(buffer: PackedByteArray, messages: Array, session_id: String, collected: Variant = null, remaining_bytes: int = MAX_POLL_BYTES) -> Dictionary:
+	for _index in range(MAX_FRAMES_PER_TICK):
 		var header_end := _find_header_end(buffer)
 		if header_end < 0:
+			if buffer.size() >= MAX_HEADER_BYTES:
+				return _dap_limit_error(tr("DAP header exceeded maximum size"), session_id, "header_bytes", buffer.size(), MAX_HEADER_BYTES)
 			return {"success": true, "buffer": buffer}
 		var content_length := _content_length(buffer.slice(0, header_end).get_string_from_utf8())
 		if content_length < 0:
@@ -455,18 +548,24 @@ func _drain_frames(buffer: PackedByteArray, messages: Array, session_id: String)
 		if content_length > MAX_FRAME_BYTES:
 			return _dap_limit_error("DAP frame exceeded maximum size", session_id, "frame_bytes", content_length, MAX_FRAME_BYTES)
 		var body_start := header_end + 4
+		var frame_bytes := body_start + content_length
+		if collected is Array and (collected.size() >= MAX_POLL_MESSAGES or frame_bytes > remaining_bytes):
+			return {"success": true, "buffer": buffer, "poll_limit": true}
 		if buffer.size() < body_start + content_length:
 			return {"success": true, "buffer": buffer}
+		remaining_bytes -= frame_bytes
 		var parsed = JSON.parse_string(buffer.slice(body_start, body_start + content_length).get_string_from_utf8())
 		if parsed is Dictionary:
 			messages.append(parsed as Dictionary)
 			_trim_messages(messages)
+			if collected is Array:
+				collected.append(parsed)
 		buffer = buffer.slice(body_start + content_length)
-	return {"success": true, "buffer": buffer}
+	return {"success": true, "buffer": buffer, "more": not buffer.is_empty()}
 
 
 func _find_header_end(buffer: PackedByteArray) -> int:
-	for index in range(buffer.size() - 3):
+	for index in range(mini(buffer.size(), MAX_HEADER_BYTES) - 3):
 		if buffer[index] == 13 and buffer[index + 1] == 10 and buffer[index + 2] == 13 and buffer[index + 3] == 10:
 			return index
 	return -1
@@ -642,7 +741,10 @@ func _close_session(session_id: String) -> void:
 
 func _remember_session(session_id: String, session: Dictionary) -> void:
 	if not _sessions_by_id.has(session_id) and _sessions_by_id.size() >= MAX_SESSIONS:
-		_close_session(str(_sessions_by_id.keys()[0]))
+		for candidate in _sessions_by_id.keys():
+			if not _active_requests.has(candidate):
+				_close_session(str(candidate))
+				break
 	_sessions_by_id[session_id] = session
 
 
