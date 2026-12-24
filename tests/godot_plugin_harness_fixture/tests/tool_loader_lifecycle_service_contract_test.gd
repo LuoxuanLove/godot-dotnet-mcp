@@ -203,6 +203,21 @@ class PendingUser:
 
 func run_case(_tree: SceneTree) -> Dictionary:
 	var deferred := LifecycleServiceScript.new()
+	var initial := FakeLifecycleContext.new()
+	var initial_user := PendingUser.new()
+	initial.ordered_categories = ["user"]
+	initial.disabled_categories = {"user": true}
+	var setup := initial.build()
+	setup["ensure_tool_definitions"] = func(category):
+		initial.runtime_by_category[category] = {"instance": initial_user}
+		return []
+	deferred.initialize(["user_probe"], false, setup)
+	initial_user.pending = false
+	initial.tick_result = {"user_definitions_changed": true, "user_definitions": [{"name": "probe"}]}
+	deferred.tick(0.1, setup)
+	deferred.tick(0.1, setup)
+	if initial.unloaded_runtimes.size() != 1 or initial.definitions_by_category.get("user", []).size() != 1:
+		return _failure("Initial disabled tools must settle without another enablement change.")
 	var user := PendingUser.new()
 	var pending_context := FakeLifecycleContext.new()
 	pending_context.runtime_by_category = {"user": {"instance": user}}

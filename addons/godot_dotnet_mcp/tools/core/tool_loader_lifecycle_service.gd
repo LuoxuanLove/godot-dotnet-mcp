@@ -18,6 +18,9 @@ func initialize(disabled_tools: Array, force_reload_scripts: bool, context: Dict
 	var definition_started := Time.get_ticks_usec()
 	for category in _ordered_categories(context):
 		_call_array(context.get("ensure_tool_definitions", Callable()), [str(category)])
+	var user = _runtime_by_category(context).get("user", {}).get("instance")
+	if user != null and user.has_method("is_inventory_pending"):
+		_deferred_user_enablement = user.is_inventory_pending()
 	_performance(context)["definition_scan_ms"] = _elapsed_ms(definition_started)
 	var summary_counts := _build_initialization_summary_counts(context)
 
