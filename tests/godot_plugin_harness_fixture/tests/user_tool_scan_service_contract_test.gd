@@ -5,6 +5,18 @@ const UserToolScanService = preload("res://addons/godot_dotnet_mcp/plugin/runtim
 const SCAN_ROOT := "res://addons/godot_dotnet_mcp/custom_tools/scan_service_contract"
 
 
+class InventoryProbe:
+	extends "res://addons/godot_dotnet_mcp/tools/user/executor.gd"
+
+	var reconciled := 0
+
+	func _is_runtime_loading_enabled() -> bool:
+		return true
+
+	func _reconcile_script_inventory(_reason: String, snapshot: Dictionary) -> void:
+		reconciled = snapshot.size()
+
+
 func run_case(_tree: SceneTree) -> Dictionary:
 	var source := FileAccess.get_file_as_string("res://addons/godot_dotnet_mcp/plugin/runtime/user_tool_scan_service.gd")
 	if source.find("get_file_as_bytes") != -1 or source.find("get_file_as_string") != -1:
@@ -15,7 +27,7 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("UserToolScanService should expose explicit incremental scan steps.")
 	if source.find("func get_status() -> Dictionary:") == -1:
 		return _failure("UserToolScanService should expose lightweight status snapshots for diagnostics.")
-	var last_error_reset_index := source.find("_last_error = \"\"")
+	var last_error_reset_index := source.find("reset()", source.find("func begin_scan()"))
 	var root_job_index := source.find("_scan_stack = [_make_scan_directory_job(_root_dir)]")
 	if last_error_reset_index == -1 or root_job_index == -1 or last_error_reset_index > root_job_index:
 		return _failure("UserToolScanService should clear stale errors before creating the root scan job so open failures remain visible.")
@@ -34,7 +46,71 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		file.close()
 
 	var service = UserToolScanService.new()
+	service.configure(SCAN_ROOT, 1)
+	service._last_error = "stale"
+	var one: Dictionary = service.begin_scan()
+	if one.complete or not one.last_error.is_empty() or one.entries_processed > 1 or service._scan_stack.is_empty() or not service._scan_stack[0].get("dir") is DirAccess:
+		service.reset()
+		return _failure("A single step must leave a live cursor instead of enumerating all siblings.")
+	service.reset()
+	if service.is_scan_in_progress() or not service._scan_stack.is_empty():
+		return _failure("Cancelling a scan must release all directory cursors.")
 	service.configure(SCAN_ROOT, 16)
+	var inventory := InventoryProbe.new()
+	inventory._scan_service.configure(SCAN_ROOT, 80)
+	var runtimes := {}
+	var definitions := {}
+	var runtime_service := preload("res://addons/godot_dotnet_mcp/tools/core/tool_loader_runtime_state_service.gd").new()
+	var context := {
+		"runtime_by_category": runtimes,
+		"tool_definitions_by_category": definitions,
+		"entries_by_category": {"user": {"allow_empty_definitions": true}},
+		"instantiate_executor": func(_category, _reload, _reason): return {"success": true, "executor": inventory},
+		"extract_tool_definitions": func(_category, executor): return executor.get_tools()
+	}
+	runtime_service.ensure_tool_definitions("user", context)
+	if runtimes.get("user", {}).get("instance") != inventory:
+		inventory._scan_service.reset()
+		return _failure("Pending discovery must retain its executor during initialization.")
+	inventory.get_tools()
+	inventory.handles("missing")
+	if inventory.reconciled != 0 or not inventory._scan_service.is_scan_in_progress():
+		inventory._scan_service.reset()
+		return _failure("An incomplete scan must not reconcile a partial inventory.")
+	inventory.tick(0.0)
+	if inventory.reconciled != 80:
+		return _failure("The next tick must resume the scan and reconcile all scripts.")
+	definitions["user"] = [{"name": "existing"}]
+	var replacement := InventoryProbe.new()
+	replacement._scan_service.configure(SCAN_ROOT, 80)
+	context["instantiate_executor"] = func(_category, _reload, _reason): return {"success": true, "executor": replacement}
+	var reloader := preload("res://addons/godot_dotnet_mcp/tools/core/tool_loader_reload_service.gd").new()
+	var queued := reloader.reload_domain("user", context)
+	if not queued.get("pending_domains", []).has("user") or definitions.user.size() != 1 or runtimes.user.instance != inventory:
+		return _failure("Explicit reload must preserve existing tools while enumeration is pending.")
+	if not reloader.advance_staged_user(0.0, context, queued) or runtimes.user.instance != replacement or runtimes.user.version != 2:
+		return _failure("The completed scan must publish a fresh executor and version.")
+	if not queued.pending_domains.is_empty() or not queued.reloaded_domains.has("user"):
+		return _failure("Completed reloads must settle the pending status.")
+	var final_executor := InventoryProbe.new()
+	final_executor._scan_service.configure(SCAN_ROOT, 80)
+	context["ordered_categories"] = ["user"]
+	context["instantiate_executor"] = func(_category, _reload, _reason): return {"success": true, "executor": final_executor}
+	var aggregate := reloader.reload_all_domains(context)
+	if not aggregate.pending_domains.has("user") or aggregate.skipped_domains.has("user"):
+		return _failure("Full reload must report pending discovery separately from skipped domains.")
+	if not reloader.advance_staged_user(0.0, context, aggregate) or runtimes.user.instance != final_executor or runtimes.user.version != 3:
+		return _failure("Full reload must swap the staged executor once discovery succeeds.")
+	if not aggregate.pending_domains.is_empty() or not aggregate.reloaded_domains.has("user"):
+		return _failure("Full reload must settle the pending user domain.")
+	var interleaved := InventoryProbe.new()
+	interleaved._scan_service.configure(SCAN_ROOT, 80)
+	context["instantiate_executor"] = func(_category, _reload, _reason): return {"success": true, "executor": interleaved}
+	var original := reloader.reload_domain("user", context)
+	var newer := reloader.reload_domain("debug", context)
+	var snapshot_before := newer.duplicate(true)
+	if not reloader.advance_staged_user(0.0, context, newer) or newer != snapshot_before or not original.pending_domains.has("user"):
+		return _failure("A staged result must not overwrite a newer reload request.")
 	var first_result: Dictionary = service.begin_scan()
 	var first_status: Dictionary = service.get_status()
 	if bool(first_result.get("complete", false)):
@@ -94,6 +170,10 @@ func run_case(_tree: SceneTree) -> Dictionary:
 			"slices": int(final_result.get("slices", 0))
 		}
 	}
+
+
+func cleanup_case(_tree: SceneTree) -> void:
+	_cleanup_root()
 
 
 func _cleanup_root() -> void:

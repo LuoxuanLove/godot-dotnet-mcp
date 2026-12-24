@@ -72,7 +72,7 @@ func tick() -> void:
 	if not _watching:
 		return
 	var now_msec := Time.get_ticks_msec()
-	if not _scan_service.is_scan_in_progress() and not _initial_scan_pending:
+	if not _scan_service.is_scan_in_progress():
 		if _last_poll_msec > 0 and now_msec - _last_poll_msec < POLL_INTERVAL_MSEC:
 			return
 		_last_poll_msec = now_msec
@@ -102,6 +102,7 @@ func tick() -> void:
 func _handle_scan_result(scan_result: Dictionary, now_msec: int) -> void:
 	_last_scan_unix = int(Time.get_unix_time_from_system())
 	if not _as_bool(scan_result.get("success", false)):
+		_last_poll_msec = now_msec
 		_last_error = str(scan_result.get("error", "watch_scan_failed"))
 		return
 

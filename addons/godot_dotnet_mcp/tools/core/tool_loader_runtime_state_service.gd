@@ -27,6 +27,13 @@ func ensure_tool_definitions(category: String, context: Dictionary) -> Array:
 
 	var definitions: Array = _call_array(context.get("extract_tool_definitions", Callable()), [category, executor])
 	definitions_by_category[category] = definitions
+	if created_for_definitions and category == "user" and executor != null and executor.has_method("is_inventory_pending") and executor.is_inventory_pending():
+		var runtimes := _runtime_by_category(context)
+		runtimes[category] = {
+			"instance": executor, "state": "loaded", "version": 1,
+			"load_count": 1, "last_loaded_at_unix": int(Time.get_unix_time_from_system()), "last_error": null
+		}
+		return definitions
 	if created_for_definitions:
 		_call_void(context.get("dispose_executor", Callable()), [executor])
 		var runtime_by_category: Dictionary = _runtime_by_category(context)

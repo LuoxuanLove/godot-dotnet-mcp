@@ -366,6 +366,10 @@ func tick(delta: float) -> void:
 	var tick_delta := float(tick_budget.get("tick_delta_seconds", 0.0))
 	var started_usec := Time.get_ticks_usec()
 	_lifecycle_service.tick(tick_delta, _build_lifecycle_context())
+	if _reload_service.has_staged_user():
+		if _reload_service.advance_staged_user(tick_delta, _build_reload_context(), get_reload_status()):
+			_tick_service.invalidate_user_definitions()
+			_bump_catalog_revision()
 	var elapsed_ms := float(Time.get_ticks_usec() - started_usec) / 1000.0
 	_lifecycle_tick_budget_service.record_performance(
 		_performance,
@@ -448,6 +452,7 @@ func is_tool_enabled(tool_name: String) -> bool:
 
 
 func _reset_state() -> void:
+	_reload_service.discard_staged_user(_build_reload_context())
 	_state_store.reset(_diagnostics_service)
 
 
@@ -558,8 +563,12 @@ func _tick_loaded_runtimes_for_user_reload(runtime_by_category: Dictionary, defi
 
 
 func _tick_loaded_runtimes_for_lifecycle(delta: float) -> Dictionary:
+	var runtimes := _runtime_by_category
+	if _reload_service.has_staged_user():
+		runtimes = _runtime_by_category.duplicate()
+		runtimes.erase("user")
 	return _tick_service.tick_loaded_runtimes(
-		_runtime_by_category,
+		runtimes,
 		_tool_definitions_by_category,
 		delta,
 		Callable(self, "_extract_tool_definitions")
