@@ -65,10 +65,30 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		{"sha": "target-head"}, {"sha": "merge-base"}
 	])
 	pending = service.increment_commit_history_page(pending, "target-head")
+	var previous := pending.duplicate(true)
 	pending = service.append_commit_history(pending, "target-head", [
 		{"sha": "older-base"}, {"sha": "merge-base"}
 	])
+	if not is_same(previous.commit_histories["target-head"]._buffer, pending.commit_histories["target-head"]._buffer):
+		return _failure("A sequential page must reuse the existing per-head index.")
 	pending = service.finish_commit_history(pending, "target-head", true)
+	var fork: Dictionary = service.append_commit_history(previous, "target-head", [{"sha": " fork "}, {"sha": "fork"}])
+	var forked: Dictionary = service.build_final_snapshot(fork)
+	if forked.commit_histories["target-head"].commits != ["target-head", "merge-base", "fork"]:
+		return _failure("An earlier snapshot must keep its own ordered history when forked.", forked)
+	var reset: Dictionary = service.begin_commit_history(fork, "target-head", true)
+	if not service.build_final_snapshot(reset).commit_histories["target-head"].commits.is_empty():
+		return _failure("Reset must discard the previous head index.", reset)
+	var large := {}
+	for page in range(100):
+		var items := []
+		for offset in range(100):
+			items.append({"sha": str(page * 99 + offset)})
+		large = service.append_commit_history(large, "bulk", items)
+		large = service.increment_commit_history_page(large, "bulk")
+	var history: Dictionary = service.build_final_snapshot(large).commit_histories.bulk
+	if history.commits.size() != 9901 or history.commits[-1] != "9900" or history.has("_buffer"):
+		return _failure("Paged history must deduplicate overlap and export only serializable data.")
 
 	var snapshot: Dictionary = service.build_final_snapshot(pending)
 	if snapshot.get("branches", []) != ["dev", "refactor/v2.0.0"]:

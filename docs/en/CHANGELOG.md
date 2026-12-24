@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Update checks reuse a commit index across history pages to reduce editor stalls on long branches.
+
 - Animation tracks expose zero-based `key` indices and method `args`. Property tracks require a property path with no empty segments. Method keys require a nonempty method name and an argument array.
 
 - Editor logs work on first read. Activity resources omit connection_id, request_id, agent_context and scope paths, and redact failure details.
