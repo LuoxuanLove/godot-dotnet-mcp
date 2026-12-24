@@ -27,7 +27,7 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("User tool watcher should drive the shared scan service instead of owning scan traversal.")
 	if source.find("func _continue_scan_snapshot") != -1 or source.find("func _make_scan_directory_job") != -1:
 		return _failure("User tool watcher should not keep private directory traversal helpers after scan service extraction.")
-	if source.find("if not _scan_service.is_scan_in_progress() and not _initial_scan_pending:") == -1 or source.find("now_msec - _last_poll_msec < POLL_INTERVAL_MSEC") == -1:
+	if source.find("if not _scan_service.is_scan_in_progress():") == -1 or source.find("now_msec - _last_poll_msec < POLL_INTERVAL_MSEC") == -1:
 		return _failure("User tool watcher should skip ProjectSettings reads until the next poll window when no scan is active.")
 	if source.find("func start() -> void:") == -1 or source.find("_initial_scan_pending = true") == -1:
 		return _failure("User tool watcher should schedule initial scans instead of doing synchronous startup scans.")

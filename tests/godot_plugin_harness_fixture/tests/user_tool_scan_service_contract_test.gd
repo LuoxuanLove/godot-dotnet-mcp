@@ -81,10 +81,28 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	if inventory.reconciled != 80:
 		return _failure("The next tick must resume the scan and reconcile all scripts.")
 	definitions["user"] = [{"name": "existing"}]
+	var replacement := InventoryProbe.new()
+	replacement._scan_service.configure(SCAN_ROOT, 80)
+	context["instantiate_executor"] = func(_category, _reload, _reason): return {"success": true, "executor": replacement}
 	var reloader := preload("res://addons/godot_dotnet_mcp/tools/core/tool_loader_reload_service.gd").new()
 	var queued := reloader.reload_domain("user", context)
 	if not queued.get("pending_domains", []).has("user") or definitions.user.size() != 1 or runtimes.user.instance != inventory:
 		return _failure("Explicit reload must preserve existing tools while enumeration is pending.")
+	if not reloader.advance_staged_user(0.0, context, queued) or runtimes.user.instance != replacement or runtimes.user.version != 2:
+		return _failure("The completed scan must publish a fresh executor and version.")
+	if not queued.pending_domains.is_empty() or not queued.reloaded_domains.has("user"):
+		return _failure("Completed reloads must settle the pending status.")
+	var final_executor := InventoryProbe.new()
+	final_executor._scan_service.configure(SCAN_ROOT, 80)
+	context["ordered_categories"] = ["user"]
+	context["instantiate_executor"] = func(_category, _reload, _reason): return {"success": true, "executor": final_executor}
+	var aggregate := reloader.reload_all_domains(context)
+	if not aggregate.pending_domains.has("user") or aggregate.skipped_domains.has("user"):
+		return _failure("Full reload must report pending discovery separately from skipped domains.")
+	if not reloader.advance_staged_user(0.0, context, aggregate) or runtimes.user.instance != final_executor or runtimes.user.version != 3:
+		return _failure("Full reload must swap the staged executor once discovery succeeds.")
+	if not aggregate.pending_domains.is_empty() or not aggregate.reloaded_domains.has("user"):
+		return _failure("Full reload must settle the pending user domain.")
 	var first_result: Dictionary = service.begin_scan()
 	var first_status: Dictionary = service.get_status()
 	if bool(first_result.get("complete", false)):

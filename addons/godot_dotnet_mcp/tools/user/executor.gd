@@ -91,8 +91,10 @@ func execute(tool_name: String, args: Dictionary) -> Dictionary:
 func tick(_delta: float) -> void:
 	if not _is_runtime_loading_enabled():
 		_scan_service.reset()
+		_scan_failed = false
+		_pending_refresh = false
 		if not _slots_by_script.is_empty():
-			_request_full_refresh("runtime_loading_disabled")
+			_unload_all("runtime_loading_disabled")
 		return
 	var now_msec := Time.get_ticks_msec()
 	if _scan_service.is_scan_in_progress():
@@ -109,6 +111,10 @@ func tick(_delta: float) -> void:
 
 func is_inventory_pending() -> bool:
 	return _scan_service.is_scan_in_progress() or _scan_failed
+
+
+func inventory_failed() -> bool:
+	return _scan_failed
 
 
 func handles(tool_name: String) -> bool:
@@ -283,6 +289,8 @@ func _process_pending_slot_change(script_path: String) -> void:
 	if _as_bool(slot.get("removed_pending", false)):
 		_unload_slot(script_path, "script_removed")
 		_rebuild_tool_index()
+		return
+	if _pending_refresh or is_inventory_pending():
 		return
 	if _as_bool(slot.get("pending_reload", false)):
 		MCPDebugBuffer.record("info", "user", "Processing pending reload for %s" % script_path)

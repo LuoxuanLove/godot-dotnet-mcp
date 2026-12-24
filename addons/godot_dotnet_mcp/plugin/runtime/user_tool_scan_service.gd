@@ -143,6 +143,9 @@ func _trusted_file_link(dir: DirAccess, entry: String, child_path: String) -> bo
 	if not target.is_absolute_path():
 		target = ProjectSettings.globalize_path(child_path.get_base_dir()).path_join(target)
 	target = ProjectSettings.globalize_path(target).replace("\\", "/").simplify_path()
+	if OS.get_name() == "Windows":
+		root = root.to_lower()
+		target = target.to_lower()
 	if not target.begins_with(root + "/"):
 		return false
 	var current := root
