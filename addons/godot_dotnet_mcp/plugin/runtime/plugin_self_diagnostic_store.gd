@@ -26,9 +26,11 @@ static var _operations: Array[Dictionary] = []
 static var _incident_index_by_dedupe_key: Dictionary = {}
 static var _next_incident_id := 1
 static var _next_operation_id := 1
+static var clear_generation := 0
 
 
 static func clear() -> void:
+	clear_generation += 1
 	_incidents.clear()
 	_operations.clear()
 	_incident_index_by_dedupe_key.clear()
@@ -338,6 +340,8 @@ static func get_health_snapshot(snapshot: Dictionary = {}, limit: int = 3) -> Di
 		"server": (snapshot.get("server", {}) if snapshot.get("server", {}) is Dictionary else {}).duplicate(true),
 		"dock": (snapshot.get("dock", {}) if snapshot.get("dock", {}) is Dictionary else {}).duplicate(true),
 		"tool_loader": (tool_loader if tool_loader is Dictionary else {}).duplicate(true),
+		"idle_process": (snapshot.idle_process if snapshot.get("idle_process") is Dictionary else {}).duplicate(true),
+		"user_tool_watch": (snapshot.user_tool_watch if snapshot.get("user_tool_watch") is Dictionary else {}).duplicate(true),
 		"freshness": (freshness if freshness is Dictionary else {}).duplicate(true),
 		"recent_incidents": recent_incidents
 	}
@@ -486,6 +490,27 @@ static func _rebuild_incident_index() -> void:
 	for index in range(_incidents.size()):
 		var incident := _incidents[index]
 		_incident_index_by_dedupe_key[str(incident.get("dedupe_key", ""))] = index
+
+
+static func has_incident_key(dedupe_key: String) -> bool:
+	return _find_incident_index(dedupe_key) >= 0
+
+
+static func retain_active_incidents(keys: Array) -> void:
+	# Refresh FIFO placement without reporting a new occurrence.
+	var active := {}
+	for key in keys:
+		active[key] = true
+	var retained: Array[Dictionary] = []
+	var others: Array[Dictionary] = []
+	for incident in _incidents:
+		if active.has(incident.dedupe_key):
+			retained.append(incident)
+		else:
+			others.append(incident)
+	others.append_array(retained)
+	_incidents = others
+	_rebuild_incident_index()
 
 
 static func _find_incident_index(dedupe_key: String) -> int:

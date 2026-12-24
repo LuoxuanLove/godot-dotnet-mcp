@@ -39,6 +39,7 @@ func build_tools_list_response() -> Dictionary:
 		}
 
 	var snapshot: Dictionary = ToolCatalogSnapshotService.build_snapshot(loader, {
+		"derive_exposed_tools": false,
 		"presentation_views": ["legacy"]
 	})
 	if not bool(snapshot.get("success", false)):

@@ -28,6 +28,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Empty or invalid reload results now report failure. Health includes idle processing and user-tool monitoring. Repeated load-error syncs preserve incident counts and explicitly empty exposure lists stay empty.
+
 - Audio bus operations accept names or zero-based indices within range. When adding a bus, omitting its name defaults to `NewBus`.
 
 - Process diagnostics stop reading inherited pipes after eight frames or 250 ms following child exit and flag incomplete output.

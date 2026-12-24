@@ -39,6 +39,8 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	if not bool(health.get("success", false)):
 		return _failure("PluginSelfDiagnosticsService health response should succeed.")
 	var health_data := health.get("data", {}) as Dictionary
+	if health_data.get("idle_process", {}).get("tick_count") != 1 or health_data.get("user_tool_watch", {}).get("status") != "idle":
+		return _failure("Health must report idle process and user-tool watch status.")
 	if str(health_data.get("status", "")) != "warning":
 		return _failure("PluginSelfDiagnosticsService health response should surface warning status.", {"health": health_data})
 	if int(health_data.get("active_incident_count", 0)) <= 0:

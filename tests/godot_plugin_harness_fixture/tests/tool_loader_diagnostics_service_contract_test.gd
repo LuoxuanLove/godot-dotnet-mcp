@@ -36,13 +36,51 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		{"category": "user", "message": "Bad user", "path": "res://user.gd", "source": "user"}
 	])
 	service.sync_load_error_incidents("sync_phase")
+	service.replace_load_errors(service.get_tool_load_errors())
+	service.sync_load_error_incidents("sync_phase")
 	health = PluginSelfDiagnosticStore.get_health_snapshot({})
+	for entry in health.recent_incidents:
+		if entry.get("occurrence_count") != 1:
+			return _failure("Syncing the same errors twice must preserve occurrence counts.")
 	if not _has_incident(health, "tool_domain_load_failed", "sync_phase", "builtin"):
 		return _failure("Diagnostics service should sync dictionary load errors.")
 	if not _has_incident(health, "tool_domain_load_failed", "sync_phase", "user"):
 		return _failure("Diagnostics service should preserve load error source/category context.")
 	if _count_incidents(health, "tool_domain_load_failed") != 2:
 		return _failure("Diagnostics service should ignore non-dictionary load error entries.")
+	service.record_load_error("builtin", "res://builtin.gd", "Bad built-in", "sync_phase")
+	var repeated := false
+	for entry in PluginSelfDiagnosticStore.get_health_snapshot({}).recent_incidents:
+		if entry.get("occurrence_count") == 2:
+			repeated = true
+	if not repeated:
+		return _failure("A real repeated load failure must increment the occurrence count.")
+	var diagnostics := preload("res://addons/godot_dotnet_mcp/plugin/runtime/plugin_self_diagnostics_service.gd").new()
+	diagnostics.build_clear_response()
+	service.replace_load_errors([{"category": "builtin", "message": "Bad built-in", "path": "res://builtin.gd"}])
+	service.sync_load_error_incidents("sync_phase")
+	service.sync_load_error_incidents("sync_phase")
+	health = PluginSelfDiagnosticStore.get_health_snapshot({})
+	if health.recent_incidents.size() != 1 or health.recent_incidents[0].occurrence_count != 1:
+		return _failure("Refreshing after a diagnostics clear must report the active error once.")
+	for index in range(PluginSelfDiagnosticStore.MAX_INCIDENTS):
+		PluginSelfDiagnosticStore.record_incident("info", "test", "eviction", str(index), "fixture")
+	service.replace_load_errors(service.get_tool_load_errors())
+	service.sync_load_error_incidents("sync_phase")
+	service.replace_load_errors(service.get_tool_load_errors())
+	service.sync_load_error_incidents("sync_phase")
+	var active := PluginSelfDiagnosticStore.get_incidents("error", "", 10)
+	if active.size() != 1 or active[0].occurrence_count != 1:
+		return _failure("An evicted active load error must return exactly once on refresh.")
+	service.record_load_error("second", "res://second.gd", "Second", "sync_phase")
+	for index in range(PluginSelfDiagnosticStore.MAX_INCIDENTS - 1):
+		PluginSelfDiagnosticStore.record_incident("info", "test", "replacement", str(index), "fixture")
+	for refresh in range(2):
+		service.replace_load_errors(service.get_tool_load_errors())
+		service.sync_load_error_incidents("sync_phase")
+		active = PluginSelfDiagnosticStore.get_incidents("error", "", 10)
+		if active.size() != 2 or active[0].occurrence_count != 1 or active[1].occurrence_count != 1:
+			return _failure("Restoring one incident must preserve the other active error on refresh %d." % refresh)
 
 	PluginSelfDiagnosticStore.clear()
 	service.record_reload_incident(

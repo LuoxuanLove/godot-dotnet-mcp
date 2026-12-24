@@ -11,7 +11,11 @@ const JSON_SCHEMA_2020_12_URI := "https://json-schema.org/draft/2020-12/schema"
 class FakeToolLoader:
 	extends RefCounted
 
+	var hidden := false
+
 	func get_exposed_tool_definitions() -> Array:
+		if hidden:
+			return []
 		return [{
 			"name": "system_project_state",
 			"category": "system",
@@ -127,6 +131,16 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("Tools API service should reuse the canonical catalog manifest snapshot.")
 	if (catalog_manifest as Dictionary).has("removed_public_tools"):
 		return _failure("Tools API service should not expose removed public tool names in public catalog metadata.")
+	callbacks.loader.hidden = true
+	var resources := preload("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_resources_service.gd").new()
+	resources._get_tool_loader = Callable(callbacks, "get_tool_loader")
+	var catalog: Dictionary = resources._build_tool_catalog_payload()
+	var search := preload("res://addons/godot_dotnet_mcp/plugin/runtime/tool_catalog_search_service.gd").search(callbacks.loader, {})
+	if not catalog.tools.is_empty() or not search.success or not search.data.matches.is_empty():
+		return _failure("Catalog and exposed search must respect an empty exposure list.")
+	var empty: Dictionary = service.build_tools_list_response()
+	if not empty.tools.is_empty() or empty.exposed_tool_count != 0 or empty.tool_count != 0:
+		return _failure("An explicitly empty exposure list must not republish category tools.")
 
 	return {
 		"name": "tools_api_service_contracts",
@@ -152,7 +166,7 @@ func _verify_tools_api_requests_legacy_snapshot_view() -> String:
 	var source := FileAccess.get_file_as_string("res://addons/godot_dotnet_mcp/plugin/runtime/mcp_tools_api_service.gd")
 	if source.is_empty():
 		return "Tools API service source should be readable."
-	var required := "ToolCatalogSnapshotService.build_snapshot(loader, {\n\t\t\"presentation_views\": [\"legacy\"]\n\t})"
+	var required := "\"presentation_views\": [\"legacy\"]"
 	if source.find(required) == -1:
 		return "Tools API service should request only the legacy catalog presentation view for tools/list."
 	return ""
