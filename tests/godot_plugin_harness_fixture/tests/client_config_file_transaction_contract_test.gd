@@ -8,6 +8,19 @@ const OPENCODE_FILE := "user://client_config_transaction_contract_opencode.json"
 const ANTIGRAVITY_FILE := "user://client_config_transaction_contract_antigravity.json"
 
 
+class RepairDuringBackup:
+	extends "res://addons/godot_dotnet_mcp/plugin/config/client_config_service.gd"
+
+	func _backup_existing_file(filepath: String) -> Dictionary:
+		var result := super._backup_existing_file(filepath)
+		var file := FileAccess.open(filepath, FileAccess.WRITE)
+		if file == null:
+			return {"success": false}
+		file.store_string("{\"repaired\":true}")
+		file.close()
+		return result
+
+
 func run_case(_tree: SceneTree) -> Dictionary:
 	_cleanup_file(DESKTOP_FILE)
 	_cleanup_file("%s.bak" % DESKTOP_FILE)
@@ -78,6 +91,12 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var conflicting_servers: PackedStringArray = conflicting_preflight.get("conflicting_servers", PackedStringArray())
 	if not conflicting_servers.has("godot-mcp"):
 		return _failure("Desktop conflicting_server_entry should identify the conflicting server name.")
+	var before := FileAccess.get_file_as_string(DESKTOP_FILE)
+	var changed_target: Dictionary = transaction.write_config_file("", DESKTOP_FILE, new_desktop_config.replace("3000", "4000"), {
+		"preflight": conflicting_preflight, "allow_incompatible_overwrite": true
+	})
+	if changed_target.get("error") != "precheck_confirmation_required" or FileAccess.get_file_as_string(DESKTOP_FILE) != before:
+		return _failure("Changing the approved URL must require another confirmation.")
 	var confirmed: Dictionary = transaction.write_config_file("", DESKTOP_FILE, new_desktop_config, {
 		"preflight": conflicting_preflight, "allow_incompatible_overwrite": true
 	})
@@ -139,6 +158,13 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	})
 	if stale.get("success", true) or FileAccess.get_file_as_string(OPENCODE_FILE) != "{":
 		return _failure("A stale confirmation must not replace invalidated configuration.")
+	var repair := RepairDuringBackup.new()
+	var obsolete := repair.preflight_write_config("opencode", OPENCODE_FILE, opencode_config)
+	var refused := repair.write_config_file("opencode", OPENCODE_FILE, opencode_config, {
+		"preflight": obsolete, "allow_incompatible_overwrite": true
+	})
+	if refused.get("error") != "precheck_confirmation_required" or not _read_json(OPENCODE_FILE).get("repaired", false):
+		return _failure("An incompatible source repaired during backup must survive.")
 
 	_write_text(ANTIGRAVITY_FILE, JSON.stringify({
 		"mcpServers": {

@@ -117,6 +117,7 @@ func preflight_write_config(config_type: String, filepath: String, new_config: S
 		"status": "missing",
 		"requires_confirmation": false,
 		"has_existing_file": FileAccess.file_exists(filepath),
+		"target_digest": new_config.sha256_text(),
 		"backup_path": _get_backup_path(filepath),
 		"server_names": prepared.get("server_names", PackedStringArray())
 	}
@@ -188,7 +189,7 @@ func write_config_file(config_type: String, filepath: String, new_config: String
 	if not current.get("success", false):
 		return current
 	if preflight is Dictionary and not preflight.is_empty():
-		for field in ["path", "config_type", "status", "source_digest", "server_names"]:
+		for field in ["path", "config_type", "status", "source_digest", "target_digest", "server_names"]:
 			if preflight.get(field) != current.get(field):
 				return {"success": false, "error": "precheck_confirmation_required", "path": filepath, "status": current.status}
 	preflight = current
@@ -251,6 +252,13 @@ func write_config_file(config_type: String, filepath: String, new_config: String
 		if err != OK:
 			return {"success": false, "error": "dir_error", "path": dir_path}
 
+	# Backup and directory creation can yield time to another client.
+	if FileAccess.file_exists(filepath) != had_existing_file:
+		return {"success": false, "error": "precheck_confirmation_required", "path": filepath}
+	if had_existing_file:
+		var latest := _read_text_file(filepath)
+		if not latest.success or str(latest.text).sha256_text() != preflight.source_digest:
+			return {"success": false, "error": "precheck_confirmation_required", "path": filepath, "backup_path": backup_path}
 	var file = FileAccess.open(filepath, FileAccess.WRITE)
 	if file == null:
 		var rollback_result = _rollback_config_write(filepath, backup_path, had_existing_file)
