@@ -89,11 +89,14 @@ func execute(tool_name: String, args: Dictionary) -> Dictionary:
 
 func tick(_delta: float) -> void:
 	if not _is_runtime_loading_enabled():
+		_scan_service.reset()
 		if not _slots_by_script.is_empty():
 			_request_full_refresh("runtime_loading_disabled")
 		return
 	var now_msec := Time.get_ticks_msec()
-	if _pending_refresh:
+	if _scan_service.is_scan_in_progress():
+		_refresh_if_needed("tick")
+	elif _pending_refresh:
 		if _last_scan_msec <= 0 or now_msec - _last_scan_msec >= _RELOAD_DEBOUNCE_MSEC:
 			_refresh_if_needed("tick")
 	elif _last_scan_msec <= 0 or now_msec - _last_scan_msec >= _INVENTORY_RESCAN_INTERVAL_MSEC:
@@ -108,6 +111,7 @@ func handles(tool_name: String) -> bool:
 
 
 func before_unload(reason: String) -> void:
+	_scan_service.reset()
 	for script_path in _get_sorted_script_paths():
 		var slot: Dictionary = _slots_by_script.get(script_path, {})
 		var instance = slot.get("instance", null)
@@ -179,20 +183,30 @@ func _refresh_if_needed(reason: String) -> void:
 	if not _is_runtime_loading_enabled():
 		MCPDebugBuffer.record("info", "user", "User tool runtime loading disabled; unloading all slots")
 		_unload_all("runtime_loading_disabled")
+		_scan_service.reset()
 		_last_scan_msec = Time.get_ticks_msec()
 		_pending_refresh = false
 		return
 	var now_msec := Time.get_ticks_msec()
 	if not _pending_refresh and _last_scan_msec > 0 and now_msec - _last_scan_msec < _INVENTORY_RESCAN_INTERVAL_MSEC:
 		return
-	_reconcile_script_inventory(reason)
+	if _scan_service.is_scan_in_progress() and reason != "tick":
+		return
+	var scan := _scan_service.continue_scan() if _scan_service.is_scan_in_progress() else _scan_service.begin_scan()
+	if not scan.get("complete", false):
+		_pending_refresh = true
+		return
 	_last_scan_msec = now_msec
 	_pending_refresh = false
+	if not scan.get("success", false):
+		MCPDebugBuffer.record("warning", "user", "User tool scan failed.")
+		return
+	_reconcile_script_inventory(reason, scan.snapshot)
 
 
-func _reconcile_script_inventory(reason: String) -> void:
+func _reconcile_script_inventory(reason: String, snapshot: Dictionary) -> void:
 	var discovered := {}
-	var script_paths := _scan_custom_tool_scripts()
+	var script_paths := _snapshot_script_paths(snapshot)
 	MCPDebugBuffer.record("info", "user", "Discovered %d user tool scripts" % script_paths.size())
 	for script_path in script_paths:
 		discovered[script_path] = true
@@ -431,16 +445,7 @@ func _unload_slot(script_path: String, reason: String) -> void:
 	_bump_definitions_revision()
 
 
-func _scan_custom_tool_scripts() -> Array[String]:
-	var scan_result := _scan_service.begin_scan()
-	var guard := 0
-	while not bool(scan_result.get("complete", false)) and guard < 1024:
-		scan_result = _scan_service.continue_scan()
-		guard += 1
-	if not bool(scan_result.get("success", false)):
-		MCPDebugBuffer.record("warning", "user", "User tool scan failed: %s" % str(scan_result.get("error", "scan_failed")))
-		return []
-	var snapshot: Dictionary = scan_result.get("snapshot", {})
+func _snapshot_script_paths(snapshot: Dictionary) -> Array[String]:
 	var script_paths: Array[String] = []
 	for script_path in snapshot.keys():
 		var normalized_path := _normalize_script_path(str(script_path))

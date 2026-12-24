@@ -5,6 +5,18 @@ const UserToolScanService = preload("res://addons/godot_dotnet_mcp/plugin/runtim
 const SCAN_ROOT := "res://addons/godot_dotnet_mcp/custom_tools/scan_service_contract"
 
 
+class InventoryProbe:
+	extends "res://addons/godot_dotnet_mcp/tools/user/executor.gd"
+
+	var reconciled := 0
+
+	func _is_runtime_loading_enabled() -> bool:
+		return true
+
+	func _reconcile_script_inventory(_reason: String, snapshot: Dictionary) -> void:
+		reconciled = snapshot.size()
+
+
 func run_case(_tree: SceneTree) -> Dictionary:
 	var source := FileAccess.get_file_as_string("res://addons/godot_dotnet_mcp/plugin/runtime/user_tool_scan_service.gd")
 	if source.find("get_file_as_bytes") != -1 or source.find("get_file_as_string") != -1:
@@ -35,13 +47,26 @@ func run_case(_tree: SceneTree) -> Dictionary:
 
 	var service = UserToolScanService.new()
 	service.configure(SCAN_ROOT, 1)
+	service._last_error = "stale"
 	var one: Dictionary = service.begin_scan()
-	if one.complete or one.entries_processed > 1 or service._scan_stack.is_empty() or not service._scan_stack[0].get("dir") is DirAccess:
+	if one.complete or not one.last_error.is_empty() or one.entries_processed > 1 or service._scan_stack.is_empty() or not service._scan_stack[0].get("dir") is DirAccess:
+		service.reset()
 		return _failure("A single step must leave a live cursor instead of enumerating all siblings.")
 	service.reset()
 	if service.is_scan_in_progress() or not service._scan_stack.is_empty():
 		return _failure("Cancelling a scan must release all directory cursors.")
 	service.configure(SCAN_ROOT, 16)
+	var inventory := InventoryProbe.new()
+	inventory._scan_service.configure(SCAN_ROOT, 80)
+	inventory._refresh_if_needed("contract")
+	inventory.get_tools()
+	inventory.handles("missing")
+	if inventory.reconciled != 0 or not inventory._scan_service.is_scan_in_progress():
+		inventory._scan_service.reset()
+		return _failure("An incomplete scan must not reconcile a partial inventory.")
+	inventory.tick(0.0)
+	if inventory.reconciled != 80:
+		return _failure("The next tick must resume the scan and reconcile all scripts.")
 	var first_result: Dictionary = service.begin_scan()
 	var first_status: Dictionary = service.get_status()
 	if bool(first_result.get("complete", false)):
@@ -101,6 +126,10 @@ func run_case(_tree: SceneTree) -> Dictionary:
 			"slices": int(final_result.get("slices", 0))
 		}
 	}
+
+
+func cleanup_case(_tree: SceneTree) -> void:
+	_cleanup_root()
 
 
 func _cleanup_root() -> void:

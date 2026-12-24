@@ -46,7 +46,7 @@ func continue_scan() -> Dictionary:
 			dir.list_dir_end()
 			_scan_stack.pop_back()
 			continue
-		if entry.begins_with(".") or dir.is_link(entry):
+		if entry.begins_with(".") or (dir.current_is_dir() and dir.is_link(entry)):
 			continue
 		_entries_processed += 1
 		var child_path := str(job.path).path_join(entry)
@@ -97,7 +97,8 @@ func is_scan_in_progress() -> bool:
 
 func _complete_result(snapshot: Dictionary) -> Dictionary:
 	var result := {
-		"success": true,
+		"success": _last_error.is_empty(),
+		"error": _last_error,
 		"complete": true,
 		"snapshot": snapshot,
 		"entries_processed": _entries_processed,
@@ -126,7 +127,7 @@ func _make_scan_directory_job(dir_path: String) -> Dictionary:
 		return {}
 	var dir := DirAccess.open(dir_path)
 	if dir == null or dir.list_dir_begin() != OK:
-		_last_error = "watch_scan_open_failed:%s" % dir_path
+		_last_error = "watch_scan_open_failed"
 		return {}
 	# Retain the cursor so enumeration itself is charged to each slice.
 	return {"path": dir_path, "dir": dir}
