@@ -21,6 +21,8 @@ func retire_executor(executor, dispose: Callable) -> void:
 
 
 func _release_executor(executor) -> void:
+	if not _active_calls.has(executor):
+		return
 	_active_calls[executor] -= 1
 	if _active_calls[executor] > 0:
 		return
@@ -32,6 +34,7 @@ func _release_executor(executor) -> void:
 
 
 func shutdown_retired() -> void:
+	_active_calls.clear()
 	for executor in _retired.keys():
 		var dispose: Callable = _retired[executor]
 		_retired.erase(executor)

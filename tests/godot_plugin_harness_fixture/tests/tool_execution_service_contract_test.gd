@@ -119,6 +119,18 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	waiting.second.emit()
 	if waiting.disposals != 1 or _completed != 2:
 		return _failure("The last completed call must release the old executor exactly once.")
+	var interrupted := WaitingExecutor.new()
+	_runtime_by_category["waiting"] = {"success": true, "runtime": {"instance": interrupted}}
+	_run_waiting(service, "first")
+	_run_waiting(service, "second")
+	service.retire_executor(interrupted, Callable(self, "_dispose_waiting"))
+	interrupted.first.emit()
+	service.shutdown_retired()
+	if not service._active_calls.is_empty() or not service._retired.is_empty() or interrupted.disposals != 1:
+		return _failure("Shutdown must release unfinished calls and dispose their retired executor.")
+	interrupted.second.emit()
+	if interrupted.disposals != 1 or not service._active_calls.is_empty():
+		return _failure("Late completion must not dispose a retired executor twice.")
 	var bad_runtime: Dictionary = service.execute_tool("bad", "probe", {}, _build_context())
 	if bool(bad_runtime.get("success", true)) or str((bad_runtime.get("data", {}) as Dictionary).get("error_type", "")) != "tool_runtime_missing":
 		return _failure("Tool execution service should reject invalid runtime loader results.")
