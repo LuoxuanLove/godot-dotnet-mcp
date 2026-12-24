@@ -34,24 +34,34 @@ internal static class Program
                 return 0;
             }
 
-            if (options.Command is not null && options.Arguments.Count >= 2 && IsCommand(options.Command, "--call"))
+            if (options.Command is not null && options.Arguments.Count == 2 && IsCommand(options.Command, "--call-json-file"))
             {
                 var toolName = options.Arguments[0];
-                using var document = JsonDocument.Parse(options.Arguments[1]);
-                return await ExecuteCallAsync(toolName, document.RootElement, options);
-            }
-
-            if (options.Command is not null && options.Arguments.Count >= 2 && IsCommand(options.Command, "--call-json-file"))
-            {
-                var toolName = options.Arguments[0];
-                using var document = JsonDocument.Parse(await File.ReadAllTextAsync(options.Arguments[1]));
-                return await ExecuteCallAsync(toolName, document.RootElement, options);
+                JsonDocument document;
+                try
+                {
+                    document = JsonDocument.Parse(await File.ReadAllTextAsync(options.Arguments[1]));
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                    ArgumentException or NotSupportedException or JsonException or System.Security.SecurityException)
+                {
+                    WriteJsonOrConsole(options.ResponseJsonFile, new
+                    {
+                        success = false,
+                        error = error is JsonException ? "invalid_request_json" : "request_file_unavailable"
+                    });
+                    return 1;
+                }
+                using (document)
+                {
+                    return await ExecuteCallAsync(toolName, document.RootElement, options);
+                }
             }
 
             WriteJson(options.ResponseJsonFile, new
             {
                 success = false,
-                error = "Usage: DotnetBridge --capabilities | --call <tool_name> <json_arguments> | --call-json-file <tool_name> <json_file>",
+                error = "Usage: DotnetBridge --capabilities | --call-json-file <tool_name> <json_file>",
             });
             return 64;
         }
