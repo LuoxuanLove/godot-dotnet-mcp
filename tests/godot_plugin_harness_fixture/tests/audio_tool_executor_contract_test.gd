@@ -206,14 +206,18 @@ func run_case(tree: SceneTree) -> Dictionary:
 
 
 func cleanup_case(tree: SceneTree) -> void:
-	_remove_contract_bus()
-	_remove_tree(TEMP_ROOT)
-	if _scene_root != null:
-		if _scene_root.get_parent() != null:
-			_scene_root.get_parent().remove_child(_scene_root)
+	if is_instance_valid(_scene_root):
+		var player := _scene_root.get_node_or_null("MusicPlayer") as AudioStreamPlayer
+		if player != null:
+			player.stop()
+			player.stream = null
 		_scene_root.queue_free()
 		_scene_root = null
 		await tree.process_frame
+		# The audio mixer releases stopped playbacks independently of scene frames.
+		await tree.create_timer(0.12, true, false, true).timeout
+	_remove_contract_bus()
+	_remove_tree(TEMP_ROOT)
 
 
 func _build_scene_fixture(tree: SceneTree) -> Node:
@@ -234,7 +238,7 @@ func _create_audio_stream(path: String) -> bool:
 	stream.mix_rate = 44100
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.stereo = false
-	stream.data = PackedByteArray()
+	stream.data = PackedByteArray([0, 0, 0, 0])
 	return ResourceSaver.save(stream, path) == OK
 
 
