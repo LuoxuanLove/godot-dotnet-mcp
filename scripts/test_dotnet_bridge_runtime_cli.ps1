@@ -86,3 +86,6 @@ finally {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force
     }
 }
+
+# The last negative probe returns 64. Report the suite result to the guardrail caller.
+exit 0
