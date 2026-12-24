@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Restored automatic version checks on pull requests using the read-only pull request workflow.
 - HTTP discovery validates the entire Host header and advertises HTTPS only behind a trusted proxy reporting HTTPS. Diagnostics hide SSE session IDs and cancellation details.
 - Reduced editor stalls during tool calls by looking up the requested name directly for schema, visibility and routing checks.
+- Corrected French and Portuguese tool descriptions and localized update and setup progress messages.
 - Large debugger requests and language-server documents now use partial socket transfers with deadlines. Concurrent actions on one debugger session report a busy state.
 - The .NET bridge checks response paths for dangling links and stages JSON before replacing an existing response.
 - Control enumeration and inspection now read viewport texture dimensions without downloading pixels, avoiding repeated GPU readbacks and empty-texture errors during editor automation.
