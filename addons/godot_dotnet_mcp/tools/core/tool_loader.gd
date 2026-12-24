@@ -189,6 +189,7 @@ func reload_registry(disabled_tools: Array = []) -> Dictionary:
 func shutdown() -> void:
 	_ensure_services_ready()
 	_lifecycle_service.shutdown(_build_lifecycle_context())
+	_execution_service.shutdown_retired()
 	_execution_observer.set_activity_registry(null)
 	_tool_activity_registry = null
 	_refresh_runtime_context()
@@ -509,6 +510,10 @@ func _unload_runtime(category: String, reason: String) -> void:
 
 func _dispose_executor_instance(executor) -> void:
 	_runtime_manager.dispose_executor(executor)
+
+
+func _retire_executor_instance(executor) -> void:
+	_execution_service.retire_executor(executor, Callable(_runtime_manager, "dispose_executor"))
 
 
 func _make_reload_status(action: String, reloaded_domains: Array = [], skipped_domains: Array = [], failed_domains: Array = [], elapsed_ms: float = 0.0) -> Dictionary:

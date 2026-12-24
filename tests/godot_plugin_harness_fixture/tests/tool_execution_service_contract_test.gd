@@ -5,6 +5,31 @@ const ToolExecutionServiceScript = preload("res://addons/godot_dotnet_mcp/tools/
 var _runtime_by_category: Dictionary = {}
 var _events: Array[String] = []
 var _last_agent_context: Dictionary = {}
+var _completed := 0
+
+
+class WaitingExecutor:
+	extends RefCounted
+	signal first
+	signal second
+	var disposals := 0
+
+	func execute_async(name: String, _args: Dictionary) -> Dictionary:
+		if name == "first":
+			await first
+		else:
+			await second
+		return {"success": disposals == 0}
+
+
+func _run_waiting(service, name: String) -> void:
+	var response: Dictionary = await service.execute_tool_async("waiting", name, {}, _build_context())
+	if response.get("success", false):
+		_completed += 1
+
+
+func _dispose_waiting(executor) -> void:
+	executor.disposals += 1
 
 
 class SyncExecutor:
@@ -83,6 +108,17 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	if _events != ["extract", "runtime", "begin", "finalize", "finish"]:
 		return _failure("Asynchronous execution should preserve loader callback order.", {"events": _events})
 
+	var waiting := WaitingExecutor.new()
+	_runtime_by_category["waiting"] = {"success": true, "runtime": {"instance": waiting}}
+	_run_waiting(service, "first")
+	_run_waiting(service, "second")
+	service.retire_executor(waiting, Callable(self, "_dispose_waiting"))
+	waiting.first.emit()
+	if waiting.disposals != 0 or _completed != 1:
+		return _failure("The second in-flight call must retain its executor during reload.")
+	waiting.second.emit()
+	if waiting.disposals != 1 or _completed != 2:
+		return _failure("The last completed call must release the old executor exactly once.")
 	var bad_runtime: Dictionary = service.execute_tool("bad", "probe", {}, _build_context())
 	if bool(bad_runtime.get("success", true)) or str((bad_runtime.get("data", {}) as Dictionary).get("error_type", "")) != "tool_runtime_missing":
 		return _failure("Tool execution service should reject invalid runtime loader results.")

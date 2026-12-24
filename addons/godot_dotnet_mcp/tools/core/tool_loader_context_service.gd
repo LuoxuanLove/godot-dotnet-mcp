@@ -51,7 +51,7 @@ func build_loader_catalog_projection_context(loader) -> Dictionary:
 
 func build_loader_reload_context(loader) -> Dictionary:
 	return build_reload_context({
-		"dispose_executor": _loader_callable(loader, "_dispose_executor_instance"),
+		"dispose_executor": _loader_callable(loader, "_retire_executor_instance"),
 		"refresh_entries": _loader_callable(loader, "_refresh_entries"),
 		"instantiate_executor": _loader_callable(loader, "_instantiate_executor"),
 		"extract_tool_definitions": _loader_callable(loader, "_extract_tool_definitions"),

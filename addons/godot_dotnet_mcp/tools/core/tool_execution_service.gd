@@ -7,6 +7,37 @@ extends RefCounted
 
 const MCPDebugBuffer = preload("res://addons/godot_dotnet_mcp/tools/mcp_debug_buffer.gd")
 
+var _active_calls := {}
+var _retired := {}
+
+
+func retire_executor(executor, dispose: Callable) -> void:
+	if executor == null:
+		return
+	if _active_calls.has(executor):
+		_retired[executor] = dispose
+	elif dispose.is_valid():
+		dispose.call(executor)
+
+
+func _release_executor(executor) -> void:
+	_active_calls[executor] -= 1
+	if _active_calls[executor] > 0:
+		return
+	_active_calls.erase(executor)
+	var dispose: Callable = _retired.get(executor, Callable())
+	_retired.erase(executor)
+	if dispose.is_valid():
+		dispose.call(executor)
+
+
+func shutdown_retired() -> void:
+	for executor in _retired.keys():
+		var dispose: Callable = _retired[executor]
+		_retired.erase(executor)
+		if dispose.is_valid():
+			dispose.call(executor)
+
 
 func execute_tool(category: String, tool_name: String, args: Dictionary, context: Dictionary) -> Dictionary:
 	var prepared := _prepare_execution(category, tool_name, args, context)
@@ -16,6 +47,7 @@ func execute_tool(category: String, tool_name: String, args: Dictionary, context
 	var executor = prepared.get("executor")
 	var execution_args: Dictionary = prepared.get("args", {})
 	var result = executor.execute(tool_name, execution_args)
+	_release_executor(executor)
 	return _finish_execution(category, tool_name, execution_args, prepared, result)
 
 
@@ -41,6 +73,7 @@ func execute_tool_async(category: String, tool_name: String, args: Dictionary, c
 			execution_args.erase("_process_scope")
 	else:
 		result = executor.execute(tool_name, execution_args)
+	_release_executor(executor)
 	return _finish_execution(category, tool_name, execution_args, prepared, result)
 
 
@@ -80,6 +113,7 @@ func _prepare_execution(category: String, tool_name: String, args: Dictionary, c
 	if executor == null:
 		return _call_failure(context, "tool_runtime_missing", category, tool_name, "Tool runtime is unavailable")
 
+	_active_calls[executor] = int(_active_calls.get(executor, 0)) + 1
 	var begin_activity: Callable = context.get("begin_tool_activity", Callable())
 	var activity_record := {}
 	if begin_activity.is_valid():
