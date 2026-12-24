@@ -72,6 +72,15 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	var active := PluginSelfDiagnosticStore.get_incidents("error", "", 10)
 	if active.size() != 1 or active[0].occurrence_count != 1:
 		return _failure("An evicted active load error must return exactly once on refresh.")
+	service.record_load_error("second", "res://second.gd", "Second", "sync_phase")
+	for index in range(PluginSelfDiagnosticStore.MAX_INCIDENTS - 1):
+		PluginSelfDiagnosticStore.record_incident("info", "test", "replacement", str(index), "fixture")
+	for refresh in range(2):
+		service.replace_load_errors(service.get_tool_load_errors())
+		service.sync_load_error_incidents("sync_phase")
+		active = PluginSelfDiagnosticStore.get_incidents("error", "", 10)
+		if active.size() != 2 or active[0].occurrence_count != 1 or active[1].occurrence_count != 1:
+			return _failure("Restoring one incident must preserve the other active error on refresh %d." % refresh)
 
 	PluginSelfDiagnosticStore.clear()
 	service.record_reload_incident(

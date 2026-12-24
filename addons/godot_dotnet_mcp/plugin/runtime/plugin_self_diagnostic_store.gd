@@ -496,6 +496,23 @@ static func has_incident_key(dedupe_key: String) -> bool:
 	return _find_incident_index(dedupe_key) >= 0
 
 
+static func retain_active_incidents(keys: Array) -> void:
+	# Refresh FIFO placement without reporting a new occurrence.
+	var active := {}
+	for key in keys:
+		active[key] = true
+	var retained: Array[Dictionary] = []
+	var others: Array[Dictionary] = []
+	for incident in _incidents:
+		if active.has(incident.dedupe_key):
+			retained.append(incident)
+		else:
+			others.append(incident)
+	others.append_array(retained)
+	_incidents = others
+	_rebuild_incident_index()
+
+
 static func _find_incident_index(dedupe_key: String) -> int:
 	if not _incident_index_by_dedupe_key.has(dedupe_key):
 		return -1

@@ -69,6 +69,8 @@ func sync_load_error_incidents(phase: String) -> void:
 		_pending_errors = _load_errors.duplicate()
 	var pending := _pending_errors
 	_pending_errors = []
+	if not pending.is_empty() and not _incident_keys.is_empty():
+		PluginSelfDiagnosticStore.retain_active_incidents(_incident_keys.values())
 	for info in pending:
 		var signature := JSON.stringify(info)
 		_reported_errors[signature] = int(_reported_errors.get(signature, 0)) + 1
