@@ -15,6 +15,9 @@ signal request_received(method: String, params: Dictionary)
 
 var _enabled: bool = false
 var _buffer: PackedByteArray = PackedByteArray()
+var _header_scan_start := 0
+var _body_start := -1
+var _body_length := 0
 var _tool_loader        # injected by server_runtime_controller, shared with HTTP server
 var _loader_provider := Callable()
 var _debug_mode: bool = false
@@ -56,7 +59,7 @@ func dispose() -> void:
 		_service_bundle.dispose()
 	_service_bundle = null
 	_enabled = false
-	_buffer = PackedByteArray()
+	_reset_input()
 	_tool_loader = null
 	_loader_provider = Callable()
 	_disabled_tools.clear()
@@ -78,14 +81,14 @@ func set_loader_provider(provider: Callable) -> void:
 func start() -> void:
 	_enabled = true
 	_transport_generation += 1
-	_buffer = PackedByteArray()
+	_reset_input()
 	_log("stdio transport started", "info")
 
 
 func stop() -> void:
 	_enabled = false
 	_transport_generation += 1
-	_buffer = PackedByteArray()
+	_reset_input()
 	_log("stdio transport stopped", "info")
 
 
@@ -99,6 +102,8 @@ func set_stdout_writes_suppressed_for_testing(enabled: bool) -> void:
 
 func set_framing_mode(mode: String) -> void:
 	if mode == STDIO_FRAMING_NEWLINE or mode == STDIO_FRAMING_LEGACY_CONTENT_LENGTH:
+		if mode != _stdio_framing_mode:
+			_reset_header()
 		_stdio_framing_mode = mode
 
 
@@ -218,26 +223,26 @@ func _try_parse_legacy_content_length_frame(generation: int) -> bool:
 				"stdio_pending_buffer_exceeded"
 			)
 			return false
-		var header_end: int = _find_ascii_sequence(_buffer, LEGACY_HEADER_TERMINATOR)
-		if header_end == -1:
+		if _body_start < 0:
+			var header_end := _find_ascii_sequence(_buffer, LEGACY_HEADER_TERMINATOR, _header_scan_start, MAX_STDIN_HEADER_BYTES)
+			if header_end < 0:
+				if _buffer.size() >= MAX_STDIN_HEADER_BYTES:
+					_reject_stdio_frame(tr("Stdio header exceeds %d bytes.") % MAX_STDIN_HEADER_BYTES, "stdio_header_too_large")
+				else:
+					_header_scan_start = maxi(0, _buffer.size() - LEGACY_HEADER_TERMINATOR.length() + 1)
+				return false
+			var parsed := _parse_stdio_content_length(_buffer.slice(0, header_end).get_string_from_ascii())
+			if not parsed.success:
+				_reject_stdio_frame(parsed.error, parsed.type)
+				return false
+			_body_start = header_end + LEGACY_HEADER_TERMINATOR.length()
+			_body_length = parsed.content_length
+		if _buffer.size() - _body_start < _body_length:
 			return false
-		var header_bytes: PackedByteArray = _buffer.slice(0, header_end)
-		var header: String = header_bytes.get_string_from_ascii()
-		var content_length_result := _parse_stdio_content_length(header)
-		if not bool(content_length_result.get("success", false)):
-			_reject_stdio_frame(
-				str(content_length_result.get("error", "Invalid stdio Content-Length header.")),
-				str(content_length_result.get("type", "stdio_bad_content_length"))
-			)
-			return false
-		var content_length := int(content_length_result.get("content_length", 0))
-		var body_start: int = header_end + 4
-		# Byte-level check (UTF-8 multi-byte safe)
-		if _buffer.size() - body_start < content_length:
-			return false  # Wait for more data
-		var body_bytes: PackedByteArray = _buffer.slice(body_start, body_start + content_length)
+		var body_bytes := _buffer.slice(_body_start, _body_start + _body_length)
 		var body: String = body_bytes.get_string_from_utf8()
-		_buffer = _buffer.slice(body_start + content_length)
+		_buffer = _buffer.slice(_body_start + _body_length)
+		_reset_header()
 		await _handle_request(body, generation)
 		return true
 
@@ -263,12 +268,12 @@ func _buffer_starts_with_ascii(bytes: PackedByteArray, prefix: String) -> bool:
 	return true
 
 
-func _find_ascii_sequence(bytes: PackedByteArray, sequence: String, from_index: int = 0) -> int:
+func _find_ascii_sequence(bytes: PackedByteArray, sequence: String, from_index: int, limit: int) -> int:
 	var sequence_length := sequence.length()
 	if sequence_length == 0:
 		return clampi(from_index, 0, bytes.size())
 	var start_index = maxi(from_index, 0)
-	var last_start := bytes.size() - sequence_length
+	var last_start := mini(bytes.size(), limit) - sequence_length
 	if last_start < start_index:
 		return -1
 	for index in range(start_index, last_start + 1):
@@ -306,8 +311,19 @@ func _parse_stdio_content_length(header: String) -> Dictionary:
 	return {"success": true, "content_length": parsed}
 
 
-func _reject_stdio_frame(message: String, error_type: String = "stdio_bad_framing") -> void:
+func _reset_header() -> void:
+	_header_scan_start = 0
+	_body_start = -1
+	_body_length = 0
+
+
+func _reset_input() -> void:
 	_buffer = PackedByteArray()
+	_reset_header()
+
+
+func _reject_stdio_frame(message: String, error_type: String = "stdio_bad_framing") -> void:
+	_reset_input()
 	_log("Rejecting malformed stdio frame: %s (%s)" % [message, error_type], "warning")
 	_write_response(_create_json_rpc_error(-32700, "%s [%s]" % [message, error_type], null))
 
