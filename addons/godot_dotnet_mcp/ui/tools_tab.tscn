@@ -1,6 +1,7 @@
 [gd_scene format=3 uid="uid://cxcsjc8225x3f"]
 
 [ext_resource type="Script" path="res://addons/godot_dotnet_mcp/ui/tools_tab.gd" id="1"]
+[ext_resource type="Script" path="res://addons/godot_dotnet_mcp/ui/tool_description_tree.gd" id="2"]
 
 [node name="ToolsTab" type="VBoxContainer" unique_id=1359971748]
 auto_translate_mode = 2
@@ -96,6 +97,7 @@ theme_override_constants/margin_right = 0
 theme_override_constants/margin_bottom = 6
 
 [node name="ToolTree" type="Tree" parent="ContentSplit/TopPane/ToolListOuterMargin/ToolListPanel/ToolListOverlay/ToolListMargin" unique_id=59884650]
+script = ExtResource("2")
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3

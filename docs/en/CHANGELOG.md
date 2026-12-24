@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Update checks reuse a commit index across history pages to reduce editor stalls on long branches.
 
 - Animation tracks expose zero-based `key` indices and method `args`. Property tracks require a property path with no empty segments. Method keys require a nonempty method name and an argument array.
+- Long tool descriptions wrap in a native tooltip sized to the editor window.
 
 - Editor logs work on first read. Activity resources omit connection_id, request_id, agent_context and scope paths, and redact failure details.
 - Project, editor, and lifecycle snapshots report the last explicit build diagnostics and whether they are available. Use `system_runtime_diagnose` with `include_compile_errors=true` for a fresh asynchronous build. Client configuration commands and desktop launch checks now yield between frames.

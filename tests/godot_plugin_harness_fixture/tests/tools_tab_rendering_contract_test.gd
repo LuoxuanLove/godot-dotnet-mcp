@@ -229,6 +229,26 @@ func run_case(tree: SceneTree) -> Dictionary:
 	var tool_tree = _instance.get_node("ContentSplit/TopPane/ToolListOuterMargin/ToolListPanel/ToolListOverlay/ToolListMargin/ToolTree") as Tree
 	if tool_tree == null:
 		return _failure("Tools tab rendering test could not resolve the tree control.")
+	var description := "工具说明 system_project_state ".repeat(12)
+	var actual_tooltip := tool_tree.call("_make_custom_tooltip", description) as Label
+	if actual_tooltip == null:
+		return _failure("The tools tab scene must bind the wrapping tooltip to ToolTree.")
+	actual_tooltip.free()
+	var narrow := SubViewport.new()
+	narrow.size = Vector2i(360, 640)
+	tree.root.add_child(narrow)
+	var probe := preload("res://addons/godot_dotnet_mcp/ui/tool_description_tree.gd").new()
+	narrow.add_child(probe)
+	var tooltip := probe.call("_make_custom_tooltip", description) as Label
+	var margins := probe.get_theme_stylebox("panel", "TooltipPanel").get_minimum_size().x
+	narrow.free()
+	if tooltip == null:
+		return _failure("Long tool descriptions should use a wrapping tooltip.")
+	var wraps := tooltip.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and tooltip.text == description
+	var bounded := tooltip.custom_minimum_size.x > 0 and tooltip.custom_minimum_size.x + margins <= 216
+	tooltip.free()
+	if not wraps or not bounded:
+		return _failure("Tooltips must fit the editor and retain the complete localized description.")
 	var root = tool_tree.get_root()
 	if root == null:
 		return _failure("Tools tab should create a root tree item when applying the Agent Tools model.")
