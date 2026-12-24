@@ -86,7 +86,7 @@ func handle_request_async(body: String, session_id: String = "") -> Dictionary:
 				return _build_error(-32600, tr("Request ID already in use in this session."), id)
 			# Reserve every request ID, but only process-backed calls consume cancellation.
 			var scope: ProcessRunner.Request
-			if method == "tools/call" and params.get("name") in ["system_runtime_diagnose", "debug_dotnet"]:
+			if method == "tools/call" and _supports_cancellation(params):
 				scope = ProcessRunner.Request.new()
 				params = params.duplicate()
 				params["_process_scope"] = scope
@@ -100,6 +100,18 @@ func handle_request_async(body: String, session_id: String = "") -> Dictionary:
 			return routed_response
 		return await _route_json_rpc_async.call(method, params, id, has_id)
 	return _build_error(-32603, "JSON-RPC router is unavailable", id)
+
+
+func _supports_cancellation(params: Dictionary) -> bool:
+	var arguments = params.get("arguments", {})
+	if not arguments is Dictionary:
+		return false
+	match params.get("name"):
+		"system_runtime_diagnose":
+			return bool(arguments.get("include_compile_errors", true))
+		"debug_dotnet":
+			return str(arguments.get("action", "")).strip_edges() in ["build", "restore"]
+	return false
 
 
 func _is_json_rpc_response_envelope(request: Dictionary) -> bool:

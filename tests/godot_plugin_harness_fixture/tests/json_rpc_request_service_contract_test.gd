@@ -16,10 +16,10 @@ class FakeCallbacks:
 	var release_delayed_route := false
 
 	func route_json_rpc_async(method: String, params: Dictionary, id, has_id: bool) -> Dictionary:
-		if method == "tools/call" and params.get("name") == "system_project_files":
+		if method == "tools/call" and params.get("name") in ["system_project_files", "debug_dotnet", "system_runtime_diagnose"] and not params.has("_process_scope"):
 			while not release_delayed_route:
 				await Engine.get_main_loop().process_frame
-		if method == "tools/call" and params.get("name") == "system_runtime_diagnose":
+		if method == "tools/call" and params.has("_process_scope"):
 			build_scope = params.get("_process_scope")
 			scopes.append(build_scope)
 			delayed_route_entered = true
@@ -242,11 +242,22 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("A different session must retain its own request with the same ID.")
 	if cancellation_log != "Request cancelled by client (pending)":
 		return _failure("Cancellation logs must omit client request identifiers and reasons.")
-	var ordinary := {"done": false, "response": {}}
-	_run_delayed_request(service, ordinary, "ordinary", "", "system_project_files")
-	await service.handle_request_async(JSON.stringify({
-		"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": "ordinary"}
-	}))
+	var requests := [
+		["system_project_files", {}, false],
+		["debug_dotnet", {"action": "get_last_result"}, false],
+		["system_runtime_diagnose", {"include_compile_errors": false}, false],
+		["debug_dotnet", {"action": "build"}, true],
+		["debug_dotnet", {"action": "restore"}, true]
+	]
+	var results := []
+	for index in range(requests.size()):
+		var state := {"done": false, "response": {}}
+		results.append(state)
+		var id := "operation-%d" % index
+		_run_delayed_request(service, state, id, "", requests[index][0], requests[index][1])
+		await service.handle_request_async(JSON.stringify({
+			"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id}
+		}))
 	callbacks.release_delayed_route = true
 	wait_frames = 0
 	while not bool(delayed_state.get("done", false)) and wait_frames < 30:
@@ -260,8 +271,14 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("JSON-RPC request service should complete cancelled pending requests with JSON-RPC -32800.")
 	if str((delayed_response as Dictionary).get("id", "")) != delayed_request_id:
 		return _failure("JSON-RPC request service should preserve the original cancelled request id.")
-	if not ordinary.done or not ordinary.response.has("result") or ordinary.response.has("error"):
-		return _failure("A non-cancellable operation must return its actual outcome.")
+	await _tree.process_frame
+	for index in range(results.size()):
+		var response_data: Dictionary = results[index].response
+		if requests[index][2]:
+			if response_data.get("error", {}).get("code") != -32800:
+				return _failure("A process-backed operation should accept cancellation.")
+		elif not response_data.has("result") or response_data.has("error"):
+			return _failure("A non-cancellable operation must return its actual outcome.")
 
 	return {
 		"name": "json_rpc_request_service_contracts",
@@ -275,12 +292,12 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	}
 
 
-func _run_delayed_request(service, state: Dictionary, request_id, session_id: String = "", tool: String = "system_runtime_diagnose") -> void:
+func _run_delayed_request(service, state: Dictionary, request_id, session_id: String = "", tool: String = "system_runtime_diagnose", arguments: Dictionary = {}) -> void:
 	state["response"] = await service.handle_request_async(JSON.stringify({
 		"jsonrpc": "2.0",
 		"id": request_id,
 		"method": "tools/call",
-		"params": {"name": tool}
+		"params": {"name": tool, "arguments": arguments}
 	}), session_id)
 	state["done"] = true
 
