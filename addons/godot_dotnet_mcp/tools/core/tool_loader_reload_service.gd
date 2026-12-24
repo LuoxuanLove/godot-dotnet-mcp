@@ -5,6 +5,8 @@ class_name ToolLoaderReloadService
 const MCPDebugBuffer = preload("res://addons/godot_dotnet_mcp/tools/mcp_debug_buffer.gd")
 
 var _staged_user: Dictionary = {}
+var _stage_id := 0
+var _stage_started := 0
 
 
 func has_staged_user() -> bool:
@@ -29,10 +31,13 @@ func advance_staged_user(delta: float, context: Dictionary, status: Dictionary) 
 		return false
 	var runtimes := _runtime_by_category(context)
 	var definitions := _tool_definitions_by_category(context)
+	var owns_status: bool = status.get("user_stage_id", -1) == _stage_id
 	failed = failed or not _entries_by_category(context).has("user")
 	if failed:
 		discard_staged_user(context)
-		status.get("failed_domains", []).append({"domain": "user", "error": "watch_scan_open_failed"})
+		_call_void(context.get("record_reload_incident", Callable()), ["user", "watch_scan_open_failed", "reload_domain"])
+		if owns_status:
+			status.get("failed_domains", []).append({"domain": "user", "error": "watch_scan_open_failed"})
 	else:
 		var previous = runtimes.get("user", {}).get("instance")
 		var next_defs := _call_array(context.get("extract_tool_definitions", Callable()), ["user", executor])
@@ -41,10 +46,13 @@ func advance_staged_user(delta: float, context: Dictionary, status: Dictionary) 
 		definitions["user"] = next_defs
 		if previous != null and previous != executor:
 			_call_void(context.get("dispose_executor", Callable()), [previous])
-		status.get("reloaded_domains", []).append("user")
-		_call_void(context.get("refresh_runtime_context", Callable()))
-	status["pending_domains"] = []
-	_call_status(context, status)
+		_finalize_successful_reload("user", context, _stage_started, "User tool inventory reload completed.")
+		if owns_status:
+			status.get("reloaded_domains", []).append("user")
+	if owns_status:
+		status["pending_domains"] = []
+		status["elapsed_ms"] = _elapsed_ms(_stage_started)
+		_call_status(context, status)
 	return not failed
 
 
@@ -105,9 +113,12 @@ func reload_domain(category: String, context: Dictionary) -> Dictionary:
 	var previous = old_runtime.get("instance")
 	if category == "user" and executor != null and executor.has_method("is_inventory_pending") and executor.is_inventory_pending():
 		_staged_user = runtime_by_category[category]
+		_stage_id += 1
+		_stage_started = reload_started
 		_restore_previous_state(category, state_before, runtime_by_category, definitions_by_category)
 		var queued := _make_reload_status(context, "reload_domain")
 		queued["pending_domains"] = [category]
+		queued["user_stage_id"] = _stage_id
 		return _call_status(context, queued)
 	if definitions.is_empty() and not allow_empty_definitions:
 		_call_void(context.get("record_reload_incident", Callable()), [category, "Reloaded tool domain did not expose any tool definitions", "reload_domain"])
@@ -152,6 +163,9 @@ func reload_all_domains(context: Dictionary) -> Dictionary:
 	_call_void(context.get("reset_gdscript_lsp_diagnostics_service", Callable()))
 	var aggregate := _make_reload_status(context, "reload_all_domains", reloaded, skipped, failed, _elapsed_ms(started_usec))
 	aggregate["pending_domains"] = pending
+	if pending.has("user"):
+		aggregate["user_stage_id"] = _stage_id
+		_stage_started = started_usec
 	return _call_status(context, aggregate)
 
 

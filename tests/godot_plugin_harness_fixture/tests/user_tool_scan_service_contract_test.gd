@@ -103,6 +103,13 @@ func run_case(_tree: SceneTree) -> Dictionary:
 		return _failure("Full reload must swap the staged executor once discovery succeeds.")
 	if not aggregate.pending_domains.is_empty() or not aggregate.reloaded_domains.has("user"):
 		return _failure("Full reload must settle the pending user domain.")
+	var interleaved := InventoryProbe.new()
+	interleaved._scan_service.configure(SCAN_ROOT, 80)
+	context["instantiate_executor"] = func(_category, _reload, _reason): return {"success": true, "executor": interleaved}
+	reloader.reload_domain("user", context)
+	var newer := {"reloaded_domains": ["debug"], "failed_domains": []}
+	if not reloader.advance_staged_user(0.0, context, newer) or newer.reloaded_domains != ["debug"] or newer.has("pending_domains"):
+		return _failure("A staged result must not overwrite a newer reload request.")
 	var first_result: Dictionary = service.begin_scan()
 	var first_status: Dictionary = service.get_status()
 	if bool(first_result.get("complete", false)):

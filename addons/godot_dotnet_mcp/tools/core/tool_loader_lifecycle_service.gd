@@ -55,6 +55,10 @@ func set_disabled_tools(disabled_tools: Array, context: Dictionary) -> void:
 		return
 	for category in _ordered_categories(context):
 		var category_name := str(category)
+		if category_name == "user":
+			var live = _runtime_by_category(context).get("user", {}).get("instance")
+			if live != null and live.has_method("is_inventory_pending") and live.is_inventory_pending():
+				continue
 		if _call_bool(context.get("category_has_enabled_tools", Callable()), [category_name], false):
 			_call_dictionary(context.get("ensure_runtime_loaded", Callable()), [category_name, "disabled_tools_changed"])
 		else:

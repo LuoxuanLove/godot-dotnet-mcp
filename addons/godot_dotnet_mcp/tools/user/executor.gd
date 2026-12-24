@@ -93,6 +93,7 @@ func tick(_delta: float) -> void:
 		_scan_service.reset()
 		_scan_failed = false
 		_pending_refresh = false
+		_requested_missing_scripts.clear()
 		if not _slots_by_script.is_empty():
 			_unload_all("runtime_loading_disabled")
 		return
@@ -196,6 +197,7 @@ func _refresh_if_needed(reason: String) -> void:
 	if not _is_runtime_loading_enabled():
 		MCPDebugBuffer.record("info", "user", "User tool runtime loading disabled; unloading all slots")
 		_unload_all("runtime_loading_disabled")
+		_requested_missing_scripts.clear()
 		_scan_service.reset()
 		_scan_failed = false
 		_last_scan_msec = Time.get_ticks_msec()

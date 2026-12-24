@@ -558,8 +558,12 @@ func _tick_loaded_runtimes_for_user_reload(runtime_by_category: Dictionary, defi
 
 
 func _tick_loaded_runtimes_for_lifecycle(delta: float) -> Dictionary:
+	var runtimes := _runtime_by_category
+	if _reload_service.has_staged_user():
+		runtimes = _runtime_by_category.duplicate()
+		runtimes.erase("user")
 	return _tick_service.tick_loaded_runtimes(
-		_runtime_by_category,
+		runtimes,
 		_tool_definitions_by_category,
 		delta,
 		Callable(self, "_extract_tool_definitions")
