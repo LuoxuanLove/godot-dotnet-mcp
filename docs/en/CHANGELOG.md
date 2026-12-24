@@ -29,6 +29,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- JSON-RPC cancellation is limited to `system_runtime_diagnose` and `debug_dotnet`. Other pending operations return their actual results.
+
 - Reloading a tool domain lets in-flight calls finish before disposing the previous executor.
 
 - Empty or invalid reload results now report failure. Health includes idle processing and user-tool monitoring. Repeated load-error syncs preserve incident counts and explicitly empty exposure lists stay empty.

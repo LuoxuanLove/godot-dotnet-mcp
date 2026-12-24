@@ -84,15 +84,18 @@ func handle_request_async(body: String, session_id: String = "") -> Dictionary:
 			var id_key := JSON.stringify([session_id, _request_id_key(id)])
 			if _pending_request_ids.has(id_key):
 				return _build_error(-32600, tr("Request ID already in use in this session."), id)
-			var scope := ProcessRunner.Request.new()
-			_pending_request_ids[id_key] = scope
+			# Reserve every request ID, but only process-backed calls consume cancellation.
+			var scope: ProcessRunner.Request
 			if method == "tools/call" and params.get("name") in ["system_runtime_diagnose", "debug_dotnet"]:
+				scope = ProcessRunner.Request.new()
 				params = params.duplicate()
 				params["_process_scope"] = scope
+			var token := scope if scope != null else RefCounted.new()
+			_pending_request_ids[id_key] = token
 			var routed_response: Dictionary = await _route_json_rpc_async.call(method, params, id, has_id)
-			if _pending_request_ids.get(id_key) == scope:
+			if _pending_request_ids.get(id_key) == token:
 				_pending_request_ids.erase(id_key)
-			if scope.cancelled:
+			if scope != null and scope.cancelled:
 				return _build_error(-32800, "Request cancelled", id)
 			return routed_response
 		return await _route_json_rpc_async.call(method, params, id, has_id)
@@ -141,6 +144,9 @@ func _mark_cancelled_request(params: Dictionary, session_id: String) -> void:
 		var scope = _pending_request_ids[id_key]
 		if scope is ProcessRunner.Request:
 			scope.cancelled = true
+		else:
+			_log_message("Cancellation ignored for a non-cancellable request.", "debug")
+			return
 	_log_message("Request cancelled by client (%s)" % status, "debug")
 
 
