@@ -5,7 +5,8 @@ extends Tree
 func _make_custom_tooltip(for_text: String) -> Object:
 	var font := get_theme_font("font", "TooltipLabel")
 	var font_size := get_theme_font_size("font_size", "TooltipLabel")
-	var width := floorf(minf(32.0 * font_size, get_viewport_rect().size.x * 0.6))
+	var margins := get_theme_stylebox("panel", "TooltipPanel").get_minimum_size().x
+	var width := floorf(minf(32.0 * font_size, get_viewport_rect().size.x * 0.6 - margins))
 	if width <= 0 or font.get_string_size(for_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= width:
 		return null
 
