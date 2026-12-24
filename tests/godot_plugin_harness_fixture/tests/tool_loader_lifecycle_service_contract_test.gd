@@ -193,7 +193,30 @@ class FakeLifecycleContext:
 		return tool_load_error_count
 
 
+class PendingUser:
+	extends RefCounted
+	var pending := true
+
+	func is_inventory_pending() -> bool:
+		return pending
+
+
 func run_case(_tree: SceneTree) -> Dictionary:
+	var deferred := LifecycleServiceScript.new()
+	var user := PendingUser.new()
+	var pending_context := FakeLifecycleContext.new()
+	pending_context.runtime_by_category = {"user": {"instance": user}}
+	pending_context.ordered_categories = ["user"]
+	pending_context.disabled_categories = {"user": true}
+	deferred.set_disabled_tools(["user_probe"], pending_context.build())
+	deferred.tick(0.1, pending_context.build())
+	if not pending_context.unloaded_runtimes.is_empty():
+		return _failure("An unfinished inventory must survive an enablement change.")
+	user.pending = false
+	deferred.tick(0.1, pending_context.build())
+	deferred.tick(0.1, pending_context.build())
+	if pending_context.unloaded_runtimes.size() != 1:
+		return _failure("Deferred enablement must unload a disabled inventory exactly once.")
 	var service = LifecycleServiceScript.new()
 
 	var init_context := FakeLifecycleContext.new()

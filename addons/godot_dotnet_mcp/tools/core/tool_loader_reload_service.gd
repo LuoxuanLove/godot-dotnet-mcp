@@ -7,6 +7,7 @@ const MCPDebugBuffer = preload("res://addons/godot_dotnet_mcp/tools/mcp_debug_bu
 var _staged_user: Dictionary = {}
 var _stage_id := 0
 var _stage_started := 0
+var _request_started := 0
 
 
 func has_staged_user() -> bool:
@@ -50,8 +51,9 @@ func advance_staged_user(delta: float, context: Dictionary, status: Dictionary) 
 		if owns_status:
 			status.get("reloaded_domains", []).append("user")
 	if owns_status:
+		var settled := _make_reload_status(context, status.action, status.reloaded_domains, status.skipped_domains, status.failed_domains, _elapsed_ms(_request_started))
+		status.merge(settled, true)
 		status["pending_domains"] = []
-		status["elapsed_ms"] = _elapsed_ms(_stage_started)
 		_call_status(context, status)
 	return not failed
 
@@ -115,6 +117,7 @@ func reload_domain(category: String, context: Dictionary) -> Dictionary:
 		_staged_user = runtime_by_category[category]
 		_stage_id += 1
 		_stage_started = reload_started
+		_request_started = reload_started
 		_restore_previous_state(category, state_before, runtime_by_category, definitions_by_category)
 		var queued := _make_reload_status(context, "reload_domain")
 		queued["pending_domains"] = [category]
@@ -165,7 +168,7 @@ func reload_all_domains(context: Dictionary) -> Dictionary:
 	aggregate["pending_domains"] = pending
 	if pending.has("user"):
 		aggregate["user_stage_id"] = _stage_id
-		_stage_started = started_usec
+		_request_started = started_usec
 	return _call_status(context, aggregate)
 
 

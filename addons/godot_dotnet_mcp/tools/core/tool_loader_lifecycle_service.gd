@@ -2,8 +2,11 @@
 extends RefCounted
 class_name ToolLoaderLifecycleService
 
+var _deferred_user_enablement := false
+
 
 func initialize(disabled_tools: Array, force_reload_scripts: bool, context: Dictionary) -> Dictionary:
+	_deferred_user_enablement = false
 	var started_usec := Time.get_ticks_usec()
 	var preload_enabled := _call_bool(context.get("should_preload_runtimes", Callable()), [], false)
 	_call_void(context.get("set_force_reload_script_load", Callable()), [force_reload_scripts])
@@ -58,7 +61,9 @@ func set_disabled_tools(disabled_tools: Array, context: Dictionary) -> void:
 		if category_name == "user":
 			var live = _runtime_by_category(context).get("user", {}).get("instance")
 			if live != null and live.has_method("is_inventory_pending") and live.is_inventory_pending():
+				_deferred_user_enablement = true
 				continue
+			_deferred_user_enablement = false
 		if _call_bool(context.get("category_has_enabled_tools", Callable()), [category_name], false):
 			_call_dictionary(context.get("ensure_runtime_loaded", Callable()), [category_name, "disabled_tools_changed"])
 		else:
@@ -69,6 +74,13 @@ func set_disabled_tools(disabled_tools: Array, context: Dictionary) -> void:
 func tick(delta: float, context: Dictionary) -> void:
 	var tick_result: Dictionary = _call_dictionary(context.get("tick_loaded_runtimes", Callable()), [delta])
 	var refresh_context := _apply_tick_result(tick_result, context)
+	if _deferred_user_enablement:
+		var live = _runtime_by_category(context).get("user", {}).get("instance")
+		if live == null or not live.has_method("is_inventory_pending") or not live.is_inventory_pending():
+			_deferred_user_enablement = false
+			if live != null and not _call_bool(context.get("category_has_enabled_tools", Callable()), ["user"], true):
+				_call_void(context.get("unload_runtime", Callable()), ["user", "disabled_tools_changed"])
+				refresh_context = true
 	if refresh_context:
 		_call_void(context.get("bump_catalog_revision", Callable()))
 		_call_void(context.get("refresh_runtime_context", Callable()))
