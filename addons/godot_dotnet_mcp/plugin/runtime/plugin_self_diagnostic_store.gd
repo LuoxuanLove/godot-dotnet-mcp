@@ -492,6 +492,10 @@ static func _rebuild_incident_index() -> void:
 		_incident_index_by_dedupe_key[str(incident.get("dedupe_key", ""))] = index
 
 
+static func has_incident_key(dedupe_key: String) -> bool:
+	return _find_incident_index(dedupe_key) >= 0
+
+
 static func _find_incident_index(dedupe_key: String) -> int:
 	if not _incident_index_by_dedupe_key.has(dedupe_key):
 		return -1

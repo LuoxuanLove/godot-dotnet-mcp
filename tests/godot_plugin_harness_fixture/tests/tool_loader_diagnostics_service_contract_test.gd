@@ -63,6 +63,15 @@ func run_case(_tree: SceneTree) -> Dictionary:
 	health = PluginSelfDiagnosticStore.get_health_snapshot({})
 	if health.recent_incidents.size() != 1 or health.recent_incidents[0].occurrence_count != 1:
 		return _failure("Refreshing after a diagnostics clear must report the active error once.")
+	for index in range(PluginSelfDiagnosticStore.MAX_INCIDENTS):
+		PluginSelfDiagnosticStore.record_incident("info", "test", "eviction", str(index), "fixture")
+	service.replace_load_errors(service.get_tool_load_errors())
+	service.sync_load_error_incidents("sync_phase")
+	service.replace_load_errors(service.get_tool_load_errors())
+	service.sync_load_error_incidents("sync_phase")
+	var active := PluginSelfDiagnosticStore.get_incidents("error", "", 10)
+	if active.size() != 1 or active[0].occurrence_count != 1:
+		return _failure("An evicted active load error must return exactly once on refresh.")
 
 	PluginSelfDiagnosticStore.clear()
 	service.record_reload_incident(
